@@ -6,6 +6,7 @@ import { SkySystem } from './rendering/Sky.js';
 import { TerrainSystem } from './world/Terrain.js';
 import { TreeSystem } from './world/Trees.js';
 import { RockSystem } from './world/Rocks.js';
+import { GrassSystem } from './world/Grass.js';
 
 // --- Boot the game ---
 const canvas = document.getElementById('game-canvas');
@@ -28,7 +29,7 @@ const terrainSystem = new TerrainSystem(game, {
 });
 game.addSystem(terrainSystem);
 
-// --- Trees (acacia scatter) ---
+// --- Trees ---
 const treeSystem = new TreeSystem(game, terrainSystem, {
   count: 40,
   areaSize: 180,
@@ -45,6 +46,16 @@ const rockSystem = new RockSystem(game, terrainSystem, {
 });
 game.addSystem(rockSystem);
 rockSystem.load();
+
+// --- Grass ---
+const grassSystem = new GrassSystem(game, terrainSystem, {
+  count: 800,
+  areaSize: 180,
+  minSpacing: 0.8,
+  minHeight: 0.35,
+});
+game.addSystem(grassSystem);
+grassSystem.load();
 
 // --- Camera position ---
 game.camera.position.set(0, 14, 30);
