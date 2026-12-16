@@ -4,6 +4,7 @@ import { CameraSystem } from './rendering/Camera.js';
 import { LightingSystem } from './rendering/Lighting.js';
 import { SkySystem } from './rendering/Sky.js';
 import { TerrainSystem } from './world/Terrain.js';
+import { TreeSystem } from './world/Trees.js';
 
 // --- Boot the game ---
 const canvas = document.getElementById('game-canvas');
@@ -26,7 +27,16 @@ const terrainSystem = new TerrainSystem(game, {
 });
 game.addSystem(terrainSystem);
 
-// --- Camera position: look down at the terrain from a hilltop angle ---
+// --- Trees (async load — scattered acacias across the terrain) ---
+const treeSystem = new TreeSystem(game, terrainSystem, {
+  count: 40,
+  areaSize: 180,
+  minSpacing: 8,
+});
+game.addSystem(treeSystem);
+treeSystem.load();
+
+// --- Camera position: high vantage looking over the savannah ---
 game.camera.position.set(0, 14, 30);
 game.camera.lookAt(0, 4, 0);
 
