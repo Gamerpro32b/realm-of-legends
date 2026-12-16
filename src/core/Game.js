@@ -30,10 +30,10 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    // --- HDR color pipeline (required for Sky shader to render correctly) ---
+    // --- HDR color pipeline (required for Sky shader) ---
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.5;
+    this.renderer.toneMappingExposure = 0.7;
 
     // --- Timing ---
     this.clock = new THREE.Clock();

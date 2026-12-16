@@ -4,15 +4,18 @@ import { Sky } from 'three/addons/objects/Sky.js';
 /**
  * SkySystem — physically-based atmospheric sky.
  * Sun position is controlled by elevation/azimuth (degrees).
- * The directional light in LightingSystem is aligned to the same sun direction.
+ *
+ * IMPORTANT: This system must be added AFTER LightingSystem so that
+ * the directional sun light already exists in the scene when we align it.
  */
 export class SkySystem {
   constructor(game, options = {}) {
     this.game = game;
 
-    // Low sun in front-right of the default camera.
-    this.elevation = options.elevation ?? 18;
-    this.azimuth   = options.azimuth   ?? 220;
+    // Sun behind and to the right of the default camera →
+    // camera looks away from the sun → blue sky, lit ground, no glare.
+    this.elevation = options.elevation ?? 35;
+    this.azimuth   = options.azimuth   ?? 30;
     this.turbidity = options.turbidity ?? 4;
     this.rayleigh  = options.rayleigh  ?? 2.5;
     this.mieCoeff  = options.mieCoeff  ?? 0.005;
@@ -43,6 +46,8 @@ export class SkySystem {
 
   _alignSunLight() {
     // Find the directional sun light from LightingSystem and match its direction.
+    // If none is found, warn so we notice the ordering mistake early.
+    let found = false;
     this.game.scene.traverse((obj) => {
       if (obj.isDirectionalLight) {
         obj.position.copy(this.sunDir.clone().multiplyScalar(100));
@@ -50,8 +55,13 @@ export class SkySystem {
         if (obj.shadow && obj.shadow.camera) {
           obj.shadow.camera.updateProjectionMatrix();
         }
+        found = true;
       }
     });
+    if (!found) {
+      console.warn('[SkySystem] No DirectionalLight found. ' +
+        'Add LightingSystem to the Game BEFORE SkySystem.');
+    }
   }
 
   update(_delta, _elapsed) {
