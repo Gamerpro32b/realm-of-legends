@@ -1,0 +1,22 @@
+{
+  "name": "realmoflegends",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gamerpro32b/realm-of-legends.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Gamerpro32b/realm-of-legends/issues"
+  },
+  "homepage": "https://github.com/Gamerpro32b/realm-of-legends#readme",
+  "devDependencies": {
+    "vite": "^8.4.4"
+  }
+}
