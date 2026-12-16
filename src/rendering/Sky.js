@@ -2,24 +2,23 @@ import * as THREE from 'three';
 
 /**
  * SkySystem — reliable atmospheric gradient dome.
- * Replaces the buggy Three.js physical Sky addon.
  * Renders a clean African savannah sky: deep blue zenith, warm dusty horizon.
  */
 export class SkySystem {
   constructor(game, options = {}) {
     this.game = game;
 
-    // Sun direction (kept for CloudSystem and Lighting alignment)
+    // Sun direction (used by LightingSystem alignment and later by clouds)
     const elevation = options.elevation ?? 30;
     const azimuth   = options.azimuth   ?? 60;
     const phi   = THREE.MathUtils.degToRad(90 - elevation);
     const theta = THREE.MathUtils.degToRad(azimuth);
     this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
 
-    // Colors
-    const zenithColor  = new THREE.Color(options.zenithColor  ?? 0x1e5fa8); // deep blue top
-    const midSkyColor  = new THREE.Color(options.midSkyColor  ?? 0x6fa8dc); // mid blue
-    const horizonColor = new THREE.Color(options.horizonColor ?? 0xd9b382); // warm dusty horizon
+    // Colors — Nigerian savannah palette
+    const zenithColor  = new THREE.Color(options.zenithColor  ?? 0x1e5fa8);
+    const midSkyColor  = new THREE.Color(options.midSkyColor  ?? 0x6fa8dc);
+    const horizonColor = new THREE.Color(options.horizonColor ?? 0xd9b382);
 
     this.material = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -47,11 +46,9 @@ export class SkySystem {
           vec3 dir = normalize(vWorldDir);
           float h = clamp(dir.y, 0.0, 1.0);
 
-          // Two-stage gradient: horizon -> mid -> zenith
           vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.25, h));
           col = mix(col, uZenith, smoothstep(0.25, 0.85, h));
 
-          // Subtle warm sun glow near the sun direction
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
           float glow = pow(sunDot, 16.0) * 0.35 + pow(sunDot, 128.0) * 0.8;
           col += vec3(1.0, 0.85, 0.6) * glow * smoothstep(0.0, 0.3, h);
@@ -61,7 +58,8 @@ export class SkySystem {
       `,
     });
 
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), this.material);
+    // IMPORTANT: radius must be LESS than camera.far (1000) so it isn't clipped.
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), this.material);
     this.dome.frustumCulled = false;
     game.scene.add(this.dome);
     game.scene.background = null;
@@ -82,7 +80,6 @@ export class SkySystem {
   }
 
   update(_delta, _elapsed) {
-    // Follow camera so the sky never gets closer/farther
     if (this.game.camera) {
       this.dome.position.copy(this.game.camera.position);
     }
