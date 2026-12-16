@@ -3,16 +3,23 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /**
  * RockSystem — scatters rocks across the terrain using InstancedMesh.
+ * Registers each rock as a collision obstacle for the player.
  */
 export class RockSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
     this.terrain = terrainSystem;
 
-    this.count      = options.count      ?? 60;    // how many rocks
+    this.count      = options.count      ?? 60;
     this.areaSize   = options.areaSize   ?? 180;
     this.minSpacing = options.minSpacing ?? 4;
     this.modelPath  = options.modelPath  ?? '/models/Rock_Medium_1.gltf';
+
+    // Collision radius per rock (world units)
+    this.collisionRadius = options.collisionRadius ?? 0.8;
+
+    // Optional collision system (set by main.js after construction)
+    this.collisions = options.collisions ?? null;
 
     this.loader = new GLTFLoader();
     this.template = null;
@@ -34,6 +41,7 @@ export class RockSystem {
 
       this._generatePlacements();
       this._buildInstances();
+      this._registerCollisions();
     } catch (err) {
       console.error('[RockSystem] Failed to load model:', this.modelPath, err);
     }
@@ -91,6 +99,13 @@ export class RockSystem {
       }
       inst.instanceMatrix.needsUpdate = true;
       this.game.scene.add(inst);
+    }
+  }
+
+  _registerCollisions() {
+    if (!this.collisions) return;
+    for (const p of this._placements) {
+      this.collisions.addObstacle(p.x, p.z, this.collisionRadius * p.scale);
     }
   }
 

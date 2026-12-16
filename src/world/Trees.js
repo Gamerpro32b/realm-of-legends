@@ -4,20 +4,27 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 /**
  * TreeSystem — loads the acacia tree GLB/GLTF and scatters instances
  * across the terrain using InstancedMesh for performance.
+ * Registers each tree as a collision obstacle for the player.
  */
 export class TreeSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
     this.terrain = terrainSystem;
 
-    this.count      = options.count      ?? 40;    // how many trees
-    this.areaSize   = options.areaSize   ?? 180;   // region to scatter in
-    this.minSpacing = options.minSpacing ?? 8;     // spacing between trees
+    this.count      = options.count      ?? 40;
+    this.areaSize   = options.areaSize   ?? 180;
+    this.minSpacing = options.minSpacing ?? 8;
     this.modelPath  = options.modelPath  ?? '/models/TwistedTree_1.gltf';
+
+    // Collision radius per tree (world units) — trunk + a bit of canopy
+    this.collisionRadius = options.collisionRadius ?? 1.0;
+
+    // Optional collision system (set by main.js after construction)
+    this.collisions = options.collisions ?? null;
 
     this.loader = new GLTFLoader();
     this.template = null;
-    this._placements = [];  // {x, y, z, scale, rotY}
+    this._placements = [];
   }
 
   async load() {
@@ -25,33 +32,30 @@ export class TreeSystem {
       const gltf = await this.loader.loadAsync(this.modelPath);
       this.template = gltf.scene;
 
-      // Normalize: ensure all meshes cast + receive shadows.
       this.template.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
           o.receiveShadow = true;
-          // Clone materials so each tree instance can be tinted if needed
           o.material = o.material.clone();
         }
       });
 
       this._generatePlacements();
       this._buildInstances();
+      this._registerCollisions();
     } catch (err) {
       console.error('[TreeSystem] Failed to load model:', this.modelPath, err);
     }
   }
 
   _generatePlacements() {
-    const half = this.areaSize / 2;
-    const tries = this.count * 8;
     const places = [];
+    const tries = this.count * 8;
 
     for (let i = 0; i < tries && places.length < this.count; i++) {
       const x = (Math.random() - 0.5) * this.areaSize;
       const z = (Math.random() - 0.5) * this.areaSize;
 
-      // Check spacing against existing placements
       let ok = true;
       for (const p of places) {
         const dx = p.x - x, dz = p.z - z;
@@ -62,10 +66,9 @@ export class TreeSystem {
       }
       if (!ok) continue;
 
-      // Place on terrain surface
       const y = this.terrain.heightAt(x, z);
-      const scale = 0.85 + Math.random() * 0.5;     // slight size variation
-      const rotY = Math.random() * Math.PI * 2;      // random rotation
+      const scale = 0.85 + Math.random() * 0.5;
+      const rotY = Math.random() * Math.PI * 2;
       places.push({ x, y, z, scale, rotY });
     }
 
@@ -73,7 +76,6 @@ export class TreeSystem {
   }
 
   _buildInstances() {
-    // Collect all meshes in the template and instance them together.
     const meshes = [];
     this.template.updateMatrixWorld(true);
     this.template.traverse((o) => {
@@ -82,7 +84,6 @@ export class TreeSystem {
 
     if (meshes.length === 0) return;
 
-    // For each mesh in the template, build an InstancedMesh.
     for (const mesh of meshes) {
       const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, this._placements.length);
       inst.castShadow = true;
@@ -99,6 +100,14 @@ export class TreeSystem {
       }
       inst.instanceMatrix.needsUpdate = true;
       this.game.scene.add(inst);
+    }
+  }
+
+  _registerCollisions() {
+    if (!this.collisions) return;
+    for (const p of this._placements) {
+      // Scale collision radius with the tree's random scale
+      this.collisions.addObstacle(p.x, p.z, this.collisionRadius * p.scale);
     }
   }
 

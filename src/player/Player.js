@@ -2,16 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /**
- * PlayerSystem — camera-relative movement.
+ * PlayerSystem — camera-relative movement with simple circle collisions.
  * - Joystick direction is relative to camera facing.
  * - Player smoothly rotates to face the direction of motion.
- * - Camera is NOT affected by player rotation.
+ * - Collisions push the player out of tree/rock circles.
  */
 export class PlayerSystem {
-  constructor(game, terrainSystem, cameraSystem, options = {}) {
+  constructor(game, terrainSystem, cameraSystem, collisionsSystem, options = {}) {
     this.game = game;
     this.terrain = terrainSystem;
     this.cameraSystem = cameraSystem;
+    this.collisions = collisionsSystem;
 
     this.modelPath = options.modelPath ?? '/models/player.glb';
 
@@ -19,6 +20,8 @@ export class PlayerSystem {
     this.jogSpeed    = options.jogSpeed    ?? 5;
     this.sprintSpeed = options.sprintSpeed ?? 8;
     this.turnSpeed   = options.turnSpeed   ?? 10;
+
+    this.playerRadius = options.playerRadius ?? 0.5;
 
     this.loader = new GLTFLoader();
     this.model = null;
@@ -105,14 +108,15 @@ export class PlayerSystem {
     const mag = Math.hypot(x, y);
     const isMoving = mag > 0.1;
 
+    // Start from current position; we'll update x/z below
+    let newX = this.position.x;
+    let newZ = this.position.z;
+
     if (isMoving) {
       const nx = x / Math.max(mag, 1);
       const ny = y / Math.max(mag, 1);
 
-      // Camera forward direction (projected to ground plane)
       const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
-      // When camera is at yaw, it's positioned "behind" the target at sin(yaw), cos(yaw).
-      // So the direction FROM camera TO target is (-sin(yaw), -cos(yaw)).
       const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const right   = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
@@ -123,24 +127,38 @@ export class PlayerSystem {
       if (moveDir.lengthSq() > 0.0001) {
         moveDir.normalize();
 
-        // Rotate player to face the direction of motion
+        // Rotate player to face movement direction
         const targetAngle = Math.atan2(moveDir.x, moveDir.z);
         let diff = targetAngle - this.rotationY;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.rotationY += diff * Math.min(1, this.turnSpeed * delta);
 
-        // Speed based on joystick push magnitude + run toggle
+        // Speed based on joystick push + run toggle
         let speed;
         if (mag < 0.5) speed = this.walkSpeed;
         else if (this.input.run) speed = this.sprintSpeed;
         else speed = this.jogSpeed;
         speed *= Math.min(1, mag);
 
-        this.position.x += moveDir.x * speed * delta;
-        this.position.z += moveDir.z * speed * delta;
+        newX += moveDir.x * speed * delta;
+        newZ += moveDir.z * speed * delta;
       }
     }
+
+    // --- Apply collisions ---
+    if (this.collisions) {
+      const resolved = this.collisions.resolve(
+        this.position.x, this.position.z,
+        newX, newZ,
+        this.playerRadius
+      );
+      newX = resolved.x;
+      newZ = resolved.z;
+    }
+
+    this.position.x = newX;
+    this.position.z = newZ;
 
     // Terrain snap
     this.position.y = this.terrain.heightAt(this.position.x, this.position.z);

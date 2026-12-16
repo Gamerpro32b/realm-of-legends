@@ -7,6 +7,7 @@ import { TerrainSystem } from './world/Terrain.js';
 import { TreeSystem } from './world/Trees.js';
 import { RockSystem } from './world/Rocks.js';
 import { GrassSystem } from './world/Grass.js';
+import { CollisionsSystem } from './world/Collisions.js';
 import { PlayerSystem } from './player/Player.js';
 import { VirtualJoystick } from './player/Joystick.js';
 
@@ -35,11 +36,16 @@ const terrainSystem = new TerrainSystem(game, {
 });
 game.addSystem(terrainSystem);
 
+// --- Collision system (shared between trees, rocks, player) ---
+const collisionsSystem = new CollisionsSystem();
+
 // --- Trees ---
 const treeSystem = new TreeSystem(game, terrainSystem, {
   count: 40,
   areaSize: 180,
   minSpacing: 8,
+  collisionRadius: 1.0,
+  collisions: collisionsSystem,
 });
 game.addSystem(treeSystem);
 treeSystem.load();
@@ -49,11 +55,13 @@ const rockSystem = new RockSystem(game, terrainSystem, {
   count: 60,
   areaSize: 180,
   minSpacing: 4,
+  collisionRadius: 0.8,
+  collisions: collisionsSystem,
 });
 game.addSystem(rockSystem);
 rockSystem.load();
 
-// --- Grass ---
+// --- Grass (no collisions — grass is walkable) ---
 const grassSystem = new GrassSystem(game, terrainSystem, {
   count: 800,
   areaSize: 180,
@@ -63,9 +71,10 @@ const grassSystem = new GrassSystem(game, terrainSystem, {
 game.addSystem(grassSystem);
 grassSystem.load();
 
-// --- Player (passes camera system for camera-relative movement) ---
-const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, {
+// --- Player ---
+const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
   modelPath: '/models/player.glb',
+  playerRadius: 0.5,
 });
 game.addSystem(playerSystem);
 
