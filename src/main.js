@@ -3,13 +3,12 @@ import { Game } from './core/Game.js';
 import { CameraSystem } from './rendering/Camera.js';
 import { LightingSystem } from './rendering/Lighting.js';
 import { SkySystem } from './rendering/Sky.js';
-import { CloudSystem } from './rendering/CloudSystem.js';
 
 // --- Boot the game ---
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
 
-// --- Systems (ORDER: Lighting first, then Sky, then Clouds) ---
+// --- Systems (ORDER: Lighting first, then Sky) ---
 const cameraSystem = new CameraSystem(game);
 game.addSystem(cameraSystem);
 
@@ -19,10 +18,7 @@ game.addSystem(lightingSystem);
 const skySystem = new SkySystem(game);
 game.addSystem(skySystem);
 
-const cloudSystem = new CloudSystem(game, skySystem);
-game.addSystem(cloudSystem);
-
-// --- Temporary test ground + cube (replaced in Phase C3+) ---
+// --- Temporary test ground + cube (will be replaced in Phase C6) ---
 const groundGeo = new THREE.PlaneGeometry(80, 80);
 const groundMat = new THREE.MeshStandardMaterial({
   color: 0xa06a3a,
