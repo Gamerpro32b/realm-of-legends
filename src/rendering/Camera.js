@@ -1,29 +1,52 @@
 import * as THREE from 'three';
 
 /**
- * CameraSystem — wraps the game's PerspectiveCamera.
- * For now: just sets up the camera position and lookAt.
- * Later: will follow the player, allow touch-drag rotation, zoom, etc.
+ * CameraSystem — third-person follow camera.
+ * Follows a target position from behind and above.
  */
 export class CameraSystem {
-  constructor(game) {
+  constructor(game, options = {}) {
     this.game = game;
     this.camera = game.camera;
 
-    // Starting position — looking at the world origin from a slight height.
-    this.camera.position.set(0, 4, 10);
-    this.camera.lookAt(0, 1, 0);
+    // Camera follows this position (set by PlayerSystem each frame)
+    this.target = new THREE.Vector3(0, 2, 0);
 
-    // Remember the point the camera is looking at (for follow logic later).
-    this.target = new THREE.Vector3(0, 1, 0);
+    // Offset from target — behind (+Z) and above (+Y)
+    this.distance = options.distance ?? 12;
+    this.height   = options.height   ?? 7;
+
+    // How quickly the camera catches up (higher = snappier)
+    this.followSpeed = options.followSpeed ?? 4;
+
+    // Temp vector to avoid allocations
+    this._desired = new THREE.Vector3();
+
+    // Initial position
+    this._applyInitialPosition();
+  }
+
+  _applyInitialPosition() {
+    this.camera.position.set(0, this.height, this.distance);
+    this.camera.lookAt(this.target);
   }
 
   /**
-   * Called every frame by the Game loop.
-   * For now: does nothing — the camera stays in place.
-   * Later: smoothly follow the player.
+   * Set the target the camera should follow (usually the player position).
    */
-  update(_delta, _elapsed) {
-    // Reserved for future follow / orbit logic.
+  setTarget(vec3) {
+    this.target.copy(vec3);
+  }
+
+  update(delta, _elapsed) {
+    // Desired camera position: target + offset
+    this._desired.set(this.target.x, this.target.y + this.height, this.target.z + this.distance);
+
+    // Smoothly move camera toward desired position
+    const t = Math.min(1, this.followSpeed * delta);
+    this.camera.position.lerp(this._desired, t);
+
+    // Always look at the target
+    this.camera.lookAt(this.target);
   }
 }

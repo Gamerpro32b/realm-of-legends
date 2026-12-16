@@ -7,13 +7,19 @@ import { TerrainSystem } from './world/Terrain.js';
 import { TreeSystem } from './world/Trees.js';
 import { RockSystem } from './world/Rocks.js';
 import { GrassSystem } from './world/Grass.js';
+import { PlayerSystem } from './player/Player.js';
+import { VirtualJoystick } from './player/Joystick.js';
 
 // --- Boot the game ---
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
 
 // --- Systems ---
-const cameraSystem = new CameraSystem(game);
+const cameraSystem = new CameraSystem(game, {
+  distance: 12,
+  height: 7,
+  followSpeed: 4,
+});
 game.addSystem(cameraSystem);
 
 const lightingSystem = new LightingSystem(game);
@@ -57,9 +63,33 @@ const grassSystem = new GrassSystem(game, terrainSystem, {
 game.addSystem(grassSystem);
 grassSystem.load();
 
-// --- Camera position ---
-game.camera.position.set(0, 14, 30);
-game.camera.lookAt(0, 4, 0);
+// --- Player ---
+const playerSystem = new PlayerSystem(game, terrainSystem, {
+  modelPath: '/models/player.glb',
+  moveSpeed: 5,
+});
+game.addSystem(playerSystem);
+
+// --- Joystick (on-screen touch input) ---
+const joystick = new VirtualJoystick();
+game.addSystem(joystick);
+
+// --- Wire joystick → player input, and camera target → player position ---
+const wireSystem = {
+  update() {
+    playerSystem.input.x = joystick.x;
+    playerSystem.input.y = joystick.y;
+
+    cameraSystem.setTarget(
+      new THREE.Vector3(
+        playerSystem.position.x,
+        playerSystem.position.y + 1.6,
+        playerSystem.position.z
+      )
+    );
+  },
+};
+game.addSystem(wireSystem);
 
 // --- Show the scene ---
 game.start();
