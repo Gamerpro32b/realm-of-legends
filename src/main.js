@@ -17,8 +17,6 @@ const game = new Game(canvas);
 
 // --- Systems ---
 const cameraSystem = new CameraSystem(game, {
-  distance: 7,
-  height: 4.5,
   followSpeed: 4,
 });
 game.addSystem(cameraSystem);
@@ -98,6 +96,37 @@ const wireSystem = {
   },
 };
 game.addSystem(wireSystem);
+
+// --- Debug panel (top-left corner) ---
+const debugDiv = document.createElement('div');
+debugDiv.id = 'debug-panel';
+Object.assign(debugDiv.style, {
+  position: 'fixed',
+  top: '10px',
+  left: '10px',
+  padding: '8px',
+  background: 'rgba(0,0,0,0.7)',
+  color: '#0f0',
+  fontFamily: 'monospace',
+  fontSize: '11px',
+  zIndex: '999',
+  pointerEvents: 'none',
+  whiteSpace: 'pre',
+});
+document.body.appendChild(debugDiv);
+
+const debugSystem = {
+  update() {
+    debugDiv.textContent =
+      `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
+      `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
+      `rot: ${playerSystem.rotationY.toFixed(2)}\n` +
+      `camYaw: ${cameraSystem.yaw.toFixed(2)}\n` +
+      `camPos: (${cameraSystem.camera.position.x.toFixed(1)}, ${cameraSystem.camera.position.y.toFixed(1)}, ${cameraSystem.camera.position.z.toFixed(1)})\n` +
+      `obstacles: ${collisionsSystem.obstacles.length}`;
+  },
+};
+game.addSystem(debugSystem);
 
 // --- Show the scene ---
 game.start();
