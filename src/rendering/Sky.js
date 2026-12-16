@@ -5,21 +5,22 @@ import { Sky } from 'three/addons/objects/Sky.js';
  * SkySystem — physically-based atmospheric sky.
  * Sun position is controlled by elevation/azimuth (degrees).
  *
- * IMPORTANT: This system must be added AFTER LightingSystem so that
- * the directional sun light already exists in the scene when we align it.
+ * IMPORTANT:
+ * - Must be added AFTER LightingSystem (needs the DirectionalLight to align).
+ * - Sky shader outputs HDR colors → we disable toneMapping on its material
+ *   so ACES doesn't crush the whole dome into white.
  */
 export class SkySystem {
   constructor(game, options = {}) {
     this.game = game;
 
-    // Sun behind and to the right of the default camera →
-    // camera looks away from the sun → blue sky, lit ground, no glare.
-    this.elevation = options.elevation ?? 35;
-    this.azimuth   = options.azimuth   ?? 30;
-    this.turbidity = options.turbidity ?? 4;
-    this.rayleigh  = options.rayleigh  ?? 2.5;
-    this.mieCoeff  = options.mieCoeff  ?? 0.005;
-    this.mieG      = options.mieG      ?? 0.8;
+    // Sun position — tuned so the visible sky is blue with a warm horizon.
+    this.elevation = options.elevation ?? 45;
+    this.azimuth   = options.azimuth   ?? 60;
+    this.turbidity = options.turbidity ?? 3;
+    this.rayleigh  = options.rayleigh  ?? 1.5;
+    this.mieCoeff  = options.mieCoeff  ?? 0.004;
+    this.mieG      = options.mieG      ?? 0.75;
 
     this.sky = new Sky();
     this.sky.scale.setScalar(450000);
@@ -29,6 +30,9 @@ export class SkySystem {
     u['rayleigh'].value        = this.rayleigh;
     u['mieCoefficient'].value  = this.mieCoeff;
     u['mieDirectionalG'].value = this.mieG;
+
+    // KEY FIX: let the sky shader render its own colors, don't tone-map it.
+    this.sky.material.toneMapped = false;
 
     game.scene.add(this.sky);
     game.scene.background = null;
@@ -45,8 +49,6 @@ export class SkySystem {
   }
 
   _alignSunLight() {
-    // Find the directional sun light from LightingSystem and match its direction.
-    // If none is found, warn so we notice the ordering mistake early.
     let found = false;
     this.game.scene.traverse((obj) => {
       if (obj.isDirectionalLight) {
