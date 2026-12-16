@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
 /**
- * CameraSystem — third-person follow camera with touch-drag orbit.
- * Follows a target from behind, can rotate yaw by dragging on the screen.
+ * CameraSystem — action-RPG follow camera.
+ * - Always sits behind the player (yaw is set by PlayerSystem each frame).
+ * - Has 3 distance presets (Close / Medium / Far) cycled with an on-screen button.
  */
 export class CameraSystem {
   constructor(game, options = {}) {
@@ -11,70 +12,53 @@ export class CameraSystem {
 
     this.target = new THREE.Vector3(0, 2, 0);
 
-    // Orbit parameters
-    this.distance = options.distance ?? 12;
-    this.height   = options.height   ?? 7;
-    this.yaw      = options.yaw      ?? 0;   // radians, 0 = behind player (+Z)
-    this.followSpeed  = options.followSpeed  ?? 4;
-    this.rotateSpeed  = options.rotateSpeed  ?? 0.005; // radians per pixel dragged
+    // Camera view presets: distance from target, height above target
+    this.presets = [
+      { name: 'Close',  distance: 5.5, height: 3.5 },
+      { name: 'Medium', distance: 8.0, height: 5.0 },
+      { name: 'Far',    distance: 13.0, height: 8.0 },
+    ];
+    this.presetIndex = 0;
+
+    this.yaw = 0;
+    this.followSpeed = options.followSpeed ?? 5;
 
     this._desired = new THREE.Vector3();
-    this._dragTouchId = null;
-    this._lastDragX = 0;
 
-    this._setupInput();
-    this._applyInitialPosition();
-  }
-
-  _applyInitialPosition() {
+    this._buildViewButton();
     this._updateCameraPosition(1);
   }
 
-  _setupInput() {
-    // Touch drag on right half of screen (or anywhere not on the joystick).
-    const isRightSide = (x) => x > window.innerWidth * 0.4;
+  _buildViewButton() {
+    this.viewButton = document.createElement('button');
+    this.viewButton.textContent = 'View: ' + this.presets[this.presetIndex].name;
+    Object.assign(this.viewButton.style, {
+      position: 'fixed',
+      top: '20px',
+      right: '20px',
+      padding: '10px 16px',
+      background: 'rgba(0, 0, 0, 0.5)',
+      color: '#d4af37',
+      border: '1px solid rgba(212, 175, 55, 0.6)',
+      borderRadius: '8px',
+      fontFamily: 'Georgia, serif',
+      fontSize: '14px',
+      zIndex: '100',
+      touchAction: 'manipulation',
+    });
 
-    window.addEventListener('touchstart', (e) => {
-      for (const t of e.changedTouches) {
-        if (isRightSide(t.clientX) && this._dragTouchId === null) {
-          this._dragTouchId = t.identifier;
-          this._lastDragX = t.clientX;
-          break;
-        }
-      }
-    }, { passive: true });
+    this.viewButton.addEventListener('click', () => {
+      this.presetIndex = (this.presetIndex + 1) % this.presets.length;
+      this.viewButton.textContent = 'View: ' + this.presets[this.presetIndex].name;
+    });
 
-    window.addEventListener('touchmove', (e) => {
-      for (const t of e.changedTouches) {
-        if (t.identifier === this._dragTouchId) {
-          const dx = t.clientX - this._lastDragX;
-          this._lastDragX = t.clientX;
-          this.yaw -= dx * this.rotateSpeed;
-          break;
-        }
-      }
-    }, { passive: true });
-
-    const endDrag = (e) => {
-      for (const t of e.changedTouches) {
-        if (t.identifier === this._dragTouchId) {
-          this._dragTouchId = null;
-          break;
-        }
-      }
-    };
-    window.addEventListener('touchend', endDrag, { passive: true });
-    window.addEventListener('touchcancel', endDrag, { passive: true });
+    document.body.appendChild(this.viewButton);
   }
 
   setTarget(vec3) {
     this.target.copy(vec3);
   }
 
-  /**
-   * Returns the camera's current yaw — used by PlayerSystem to convert
-   * joystick input into world-space movement directions.
-   */
   getYaw() {
     return this.yaw;
   }
@@ -84,13 +68,14 @@ export class CameraSystem {
   }
 
   _updateCameraPosition(lerpT) {
-    // Position camera at yaw angle around the target
+    const preset = this.presets[this.presetIndex];
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
+
     this._desired.set(
-      this.target.x + sinY * this.distance,
-      this.target.y + this.height,
-      this.target.z + cosY * this.distance
+      this.target.x + sinY * preset.distance,
+      this.target.y + preset.height,
+      this.target.z + cosY * preset.distance
     );
 
     this.camera.position.lerp(this._desired, lerpT);
