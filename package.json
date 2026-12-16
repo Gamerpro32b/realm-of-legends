@@ -1,0 +1,33 @@
+{
+  "name": "realmoflegends",
+  "version": "0.1.0",
+  "description": "Realm of Legends - African-inspired 3D fantasy RPG",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gamerpro32b/realm-of-legends.git"
+  },
+  "keywords": [
+    "game",
+    "rpg",
+    "threejs",
+    "african-fantasy"
+  ],
+  "author": "Gamerpro32b",
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/Gamerpro32b/realm-of-legends/issues"
+  },
+  "homepage": "https://github.com/Gamerpro32b/realm-of-legends#readme",
+  "devDependencies": {
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}
