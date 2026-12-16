@@ -16,8 +16,8 @@ const game = new Game(canvas);
 
 // --- Systems ---
 const cameraSystem = new CameraSystem(game, {
-  distance: 12,
-  height: 7,
+  distance: 7,
+  height: 4.5,
   followSpeed: 4,
 });
 game.addSystem(cameraSystem);
