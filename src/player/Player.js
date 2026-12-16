@@ -3,15 +3,21 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /**
  * PlayerSystem — loads the player character, moves him relative to the camera,
- * switches between idle/walk animations, and keeps him on the terrain.
+ * switches animations based on movement speed, and keeps him on the terrain.
  */
 export class PlayerSystem {
-  constructor(game, terrainSystem, options = {}) {
+  constructor(game, terrainSystem, cameraSystem, options = {}) {
     this.game = game;
     this.terrain = terrainSystem;
+    this.cameraSystem = cameraSystem;
 
     this.modelPath = options.modelPath ?? '/models/player.glb';
-    this.moveSpeed = options.moveSpeed ?? 5;
+
+    // Speeds (units per second)
+    this.walkSpeed   = options.walkSpeed   ?? 3;
+    this.jogSpeed    = options.jogSpeed    ?? 5;
+    this.sprintSpeed = options.sprintSpeed ?? 8;
+
     this.turnSpeed = options.turnSpeed ?? 10;
 
     this.loader = new GLTFLoader();
@@ -25,15 +31,10 @@ export class PlayerSystem {
     this.position = new THREE.Vector3(0, 0, 0);
     this.rotationY = 0;
 
-    // Input from joystick (-1 to 1)
-    this.input = { x: 0, y: 0 };
-
-    // Camera reference (set by main.js so movement can be camera-relative)
-    this.camera = game.camera;
+    // Joystick input (-1 to 1)
+    this.input = { x: 0, y: 0, run: false };
 
     this._placeholder = null;
-    this._debugTimer = null;
-
     this._loadModel();
   }
 
@@ -58,18 +59,12 @@ export class PlayerSystem {
           this.actions[clip.name] = this.mixer.clipAction(clip);
         });
 
-        const names = this.animations.map(a => a.name);
-        console.log('[PlayerSystem] Animations:', names);
-        this._showDebug('Animations: ' + names.join(', '));
+        console.log('[PlayerSystem] Animations:', this.animations.map(a => a.name));
 
-        // Try to find an idle animation first
-        const idleName = this._findAnimation('idle');
-        if (idleName) {
-          this._playAnimation(idleName);
-        } else {
-          const first = this.animations[0];
-          if (first) this._playAnimation(first.name);
-        }
+        // Start with idle
+        const idle = this._findAnimation('idle');
+        if (idle) this._playAnimation(idle);
+        else if (this.animations[0]) this._playAnimation(this.animations[0].name);
       }
 
       console.log('[PlayerSystem] Model loaded:', this.modelPath);
@@ -102,89 +97,77 @@ export class PlayerSystem {
     this.currentActionName = name;
   }
 
-  _showDebug(text) {
-    let div = document.getElementById('debug-box');
-    if (!div) {
-      div = document.createElement('div');
-      div.id = 'debug-box';
-      Object.assign(div.style, {
-        position: 'fixed',
-        top: '10px',
-        left: '10px',
-        right: '10px',
-        padding: '8px',
-        background: 'rgba(0,0,0,0.8)',
-        color: '#ffd966',
-        fontFamily: 'monospace',
-        fontSize: '11px',
-        zIndex: '999',
-        borderRadius: '6px',
-        pointerEvents: 'none',
-        whiteSpace: 'pre-wrap',
-        wordBreak: 'break-word',
-      });
-      document.body.appendChild(div);
+  /**
+   * Pick the right movement animation based on current speed.
+   */
+  _chooseLocomotionAnimation(speedRatio) {
+    // speedRatio: 0 (still) to 1 (full sprint)
+    if (speedRatio < 0.1) {
+      return this._findAnimation('idle');
+    } else if (speedRatio < 0.45) {
+      return this._findAnimation('walk');
+    } else if (speedRatio < 0.8) {
+      return this._findAnimation('jog');
+    } else {
+      return this._findAnimation('sprint') || this._findAnimation('run') || this._findAnimation('jog');
     }
-    div.textContent = text;
-    clearTimeout(this._debugTimer);
-    this._debugTimer = setTimeout(() => div.remove(), 15000);
   }
 
   update(delta, elapsed) {
     const x = this.input.x;
     const y = this.input.y;
     const mag = Math.hypot(x, y);
-
-    // Determine movement state for animation
     const isMoving = mag > 0.1;
-
-    // Switch animations
-    if (isMoving) {
-      const walkName = this._findAnimation('walk') || this._findAnimation('run');
-      if (walkName) this._playAnimation(walkName);
-    } else {
-      const idleName = this._findAnimation('idle');
-      if (idleName) this._playAnimation(idleName);
-    }
 
     if (isMoving) {
       const nx = x / Math.max(mag, 1);
       const ny = y / Math.max(mag, 1);
 
-      // Camera-relative movement:
-      // Get camera's forward direction projected onto the ground plane (XZ).
-      const camForward = new THREE.Vector3();
-      this.camera.getWorldDirection(camForward);
-      camForward.y = 0;
-      camForward.normalize();
+      // Use camera yaw to compute world-space forward/right directions
+      const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
+      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const right   = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
-      // Camera's right direction
-      const camRight = new THREE.Vector3();
-      camRight.crossVectors(camForward, new THREE.Vector3(0, 1, 0)).normalize();
-
-      // The movement direction in world space: push up (ny+) = forward, push right (nx+) = right
+      // Movement direction in world space
       const moveDir = new THREE.Vector3();
-      moveDir.addScaledVector(camForward, ny);
-      moveDir.addScaledVector(camRight, nx);
-      moveDir.normalize();
+      moveDir.addScaledVector(forward, ny);
+      moveDir.addScaledVector(right, nx);
 
-      // Turn player to face the movement direction
-      const targetAngle = Math.atan2(moveDir.x, moveDir.z);
-      let diff = targetAngle - this.rotationY;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.rotationY += diff * Math.min(1, this.turnSpeed * delta);
+      if (moveDir.lengthSq() > 0.0001) {
+        moveDir.normalize();
 
-      // Move player
-      const speed = this.moveSpeed;
-      this.position.x += moveDir.x * speed * delta * mag;
-      this.position.z += moveDir.z * speed * delta * mag;
+        // Turn player toward movement direction
+        const targetAngle = Math.atan2(moveDir.x, moveDir.z);
+        let diff = targetAngle - this.rotationY;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.rotationY += diff * Math.min(1, this.turnSpeed * delta);
+
+        // Speed depends on how hard the joystick is pushed + run toggle
+        let speed;
+        if (mag < 0.5) speed = this.walkSpeed;
+        else if (this.input.run) speed = this.sprintSpeed;
+        else speed = this.jogSpeed;
+
+        // Scale by how far the joystick is pushed (0-1)
+        speed *= Math.min(1, mag);
+
+        this.position.x += moveDir.x * speed * delta;
+        this.position.z += moveDir.z * speed * delta;
+      }
     }
 
-    // Snap to terrain
+    // Snap to terrain height
     this.position.y = this.terrain.heightAt(this.position.x, this.position.z);
 
-    // Apply to model
+    // Choose and play the right animation
+    if (this.mixer) {
+      const speedRatio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
+      const animName = this._chooseLocomotionAnimation(speedRatio);
+      if (animName) this._playAnimation(animName);
+    }
+
+    // Apply transform to model
     if (this.model) {
       this.model.position.copy(this.position);
       this.model.rotation.y = this.rotationY;
@@ -192,6 +175,7 @@ export class PlayerSystem {
       this._placeholder.position.copy(this.position);
     }
 
+    // Update animation
     if (this.mixer) this.mixer.update(delta);
   }
 }

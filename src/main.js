@@ -63,18 +63,17 @@ const grassSystem = new GrassSystem(game, terrainSystem, {
 game.addSystem(grassSystem);
 grassSystem.load();
 
-// --- Player ---
-const playerSystem = new PlayerSystem(game, terrainSystem, {
+// --- Player (passes camera system for camera-relative movement) ---
+const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, {
   modelPath: '/models/player.glb',
-  moveSpeed: 5,
 });
 game.addSystem(playerSystem);
 
-// --- Joystick (on-screen touch input) ---
+// --- Joystick ---
 const joystick = new VirtualJoystick();
 game.addSystem(joystick);
 
-// --- Wire joystick → player input, and camera target → player position ---
+// --- Wire joystick → player input, camera → player position ---
 const wireSystem = {
   update() {
     playerSystem.input.x = joystick.x;
