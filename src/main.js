@@ -70,8 +70,8 @@ const rockSystem = new RockSystem(game, terrainSystem, {
   collisions: collisionsSystem,
   cullDistance: 40,
 });
-game.addSystem(rockSystem);
-rockSystem.load();
+//game.addSystem(rockSystem);
+//rockSystem.load();
 
 // --- Grass (with distance culling) ---
 const grassSystem = new GrassSystem(game, terrainSystem, {
