@@ -77,8 +77,9 @@ const grassSystem = new GrassSystem(game, terrainSystem, {
   minSpacing: 0.8,
   minHeight: 0.35,
 });
+
 //game.addSystem(grassSystem);
-grassSystem.load();
+//grassSystem.load();
 
 // --- Player ---
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
