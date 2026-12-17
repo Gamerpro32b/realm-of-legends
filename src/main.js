@@ -48,7 +48,7 @@ game.addSystem(terrainSystem);
 // --- Collision system ---
 const collisionsSystem = new CollisionsSystem();
 
-// --- Trees (with per-instance distance culling) ---
+// --- Trees (with distance culling) ---
 const treeSystem = new TreeSystem(game, terrainSystem, {
   count: 40,
   areaSize: 180,
@@ -60,23 +60,25 @@ const treeSystem = new TreeSystem(game, terrainSystem, {
 game.addSystem(treeSystem);
 treeSystem.load();
 
-// --- Rocks ---
+// --- Rocks (with distance culling) ---
 const rockSystem = new RockSystem(game, terrainSystem, {
   count: 60,
   areaSize: 180,
   minSpacing: 4,
   collisionRadius: 0.8,
   collisions: collisionsSystem,
+  cullDistance: 40,
 });
 game.addSystem(rockSystem);
 rockSystem.load();
 
-// --- Grass ---
+// --- Grass (with distance culling) ---
 const grassSystem = new GrassSystem(game, terrainSystem, {
   count: 800,
   areaSize: 180,
   minSpacing: 0.8,
   minHeight: 0.35,
+  cullDistance: 30,
 });
 game.addSystem(grassSystem);
 grassSystem.load();
