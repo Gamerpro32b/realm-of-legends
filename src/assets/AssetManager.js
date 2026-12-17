@@ -1,8 +1,9 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 /**
- * AssetManager — downloads GLB/GLTF assets once and caches them in IndexedDB.
- * Handles both self-contained GLB and .gltf + .bin + .png bundles.
+ * AssetManager — downloads GLB/GLTF assets once and caches in IndexedDB.
+ * Supports Meshopt-compressed assets via meshopt_decoder.
  */
 export class AssetManager {
   constructor() {
@@ -12,32 +13,28 @@ export class AssetManager {
     this._dbPromise = null;
     this._pendingLoads = new Map();
     this.loader = new GLTFLoader();
+    this.loader.setMeshoptDecoder(MeshoptDecoder);   // ← enables meshopt
   }
 
   _openDB() {
     if (this._dbPromise) return this._dbPromise;
-
     this._dbPromise = new Promise((resolve, reject) => {
       const req = indexedDB.open(this.dbName, 1);
-
       req.onupgradeneeded = (event) => {
         const db = event.target.result;
         if (!db.objectStoreNames.contains(this.storeName)) {
           db.createObjectStore(this.storeName);
         }
       };
-
       req.onsuccess = (event) => {
         this.db = event.target.result;
         resolve(this.db);
       };
-
       req.onerror = (event) => {
         console.error('[AssetManager] IndexedDB open failed:', event);
         reject(event);
       };
     });
-
     return this._dbPromise;
   }
 
@@ -99,9 +96,6 @@ export class AssetManager {
     }
   }
 
-  /**
-   * Get the base directory of a URL (everything up to the last /).
-   */
   _basePath(url) {
     const idx = url.lastIndexOf('/');
     return idx >= 0 ? url.slice(0, idx + 1) : './';
