@@ -8,6 +8,7 @@ import { TreeSystem } from './world/Trees.js';
 import { RockSystem } from './world/Rocks.js';
 import { GrassSystem } from './world/Grass.js';
 import { CollisionsSystem } from './world/Collisions.js';
+import { TimeSystem } from './world/Time.js';
 import { PlayerSystem } from './player/Player.js';
 import { VirtualJoystick } from './player/Joystick.js';
 
@@ -15,18 +16,31 @@ import { VirtualJoystick } from './player/Joystick.js';
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
 
-// --- Systems ---
+// --- Camera ---
 const cameraSystem = new CameraSystem(game, {
   followSpeed: 4,
 });
 game.addSystem(cameraSystem);
 
-const lightingSystem = new LightingSystem(game);
-game.addSystem(lightingSystem);
+// --- Time (day/night cycle) ---
+// secondsPerMinute: 1 → 24 real minutes = 1 in-game day
+// Set to 0.1 for fast testing (2.4 real minutes = full day)
+// Set to 5 for slower, more cinematic (2 hours real = 1 day)
+const timeSystem = new TimeSystem({
+  secondsPerMinute: 1,
+  startHour: 8,
+});
+game.addSystem(timeSystem);
 
-const skySystem = new SkySystem(game);
+// --- Sky (reads timeSystem) ---
+const skySystem = new SkySystem(game, timeSystem);
 game.addSystem(skySystem);
 
+// --- Lighting (reads skySystem) ---
+const lightingSystem = new LightingSystem(game, skySystem);
+game.addSystem(lightingSystem);
+
+// --- Terrain ---
 const terrainSystem = new TerrainSystem(game, {
   size: 200,
   segments: 128,
@@ -34,7 +48,7 @@ const terrainSystem = new TerrainSystem(game, {
 });
 game.addSystem(terrainSystem);
 
-// --- Collision system (shared between trees, rocks, player) ---
+// --- Collision system ---
 const collisionsSystem = new CollisionsSystem();
 
 // --- Trees ---
@@ -59,7 +73,7 @@ const rockSystem = new RockSystem(game, terrainSystem, {
 game.addSystem(rockSystem);
 rockSystem.load();
 
-// --- Grass (no collisions — grass is walkable) ---
+// --- Grass ---
 const grassSystem = new GrassSystem(game, terrainSystem, {
   count: 800,
   areaSize: 180,
@@ -97,7 +111,7 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// --- Debug panel (top-left corner) ---
+// --- Debug panel (top-left) ---
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
 Object.assign(debugDiv.style, {
@@ -117,12 +131,17 @@ document.body.appendChild(debugDiv);
 
 const debugSystem = {
   update() {
+    const h = timeSystem.getHour();
+    const hh = Math.floor(h);
+    const mm = Math.floor((h - hh) * 60);
+    const timeStr = `${hh.toString().padStart(2, '0')}:${mm.toString().padStart(2, '0')}`;
+
     debugDiv.textContent =
+      `time: ${timeStr}\n` +
+      `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
-      `rot: ${playerSystem.rotationY.toFixed(2)}\n` +
       `camYaw: ${cameraSystem.yaw.toFixed(2)}\n` +
-      `camPos: (${cameraSystem.camera.position.x.toFixed(1)}, ${cameraSystem.camera.position.y.toFixed(1)}, ${cameraSystem.camera.position.z.toFixed(1)})\n` +
       `obstacles: ${collisionsSystem.obstacles.length}`;
   },
 };
