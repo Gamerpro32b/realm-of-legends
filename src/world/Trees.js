@@ -1,11 +1,9 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { assetManager } from '../assets/AssetManager.js';
 
 /**
  * TreeSystem — scatters acacia trees with per-instance distance culling.
- * Same count, same model, but instances farther than `cullDistance` from the
- * player are hidden (zero-scale), saving GPU triangle load.
- * Collisions still register for ALL trees (player can walk into any of them).
+ * Uses AssetManager for GLB loading + IndexedDB caching.
  */
 export class TreeSystem {
   constructor(game, terrainSystem, options = {}) {
@@ -20,15 +18,12 @@ export class TreeSystem {
     this.collisionRadius = options.collisionRadius ?? 1.0;
     this.collisions = options.collisions ?? null;
 
-    // Distance at which trees stop being rendered (they still exist in the world).
     this.cullDistance = options.cullDistance ?? 50;
-    // How often we recompute the culling matrices (seconds).
     this.cullInterval = options.cullInterval ?? 0.2;
 
-    this.loader = new GLTFLoader();
     this.template = null;
     this._placements = [];
-    this._instances = [];   // array of InstancedMesh objects
+    this._instances = [];
     this._cullTimer = 0;
     this._dummy = new THREE.Object3D();
     this._zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -36,7 +31,7 @@ export class TreeSystem {
 
   async load() {
     try {
-      const gltf = await this.loader.loadAsync(this.modelPath);
+      const gltf = await assetManager.load(this.modelPath);
       this.template = gltf.scene;
 
       this.template.traverse((o) => {
@@ -86,7 +81,7 @@ export class TreeSystem {
       const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, this._placements.length);
       inst.castShadow = true;
       inst.receiveShadow = true;
-      inst.frustumCulled = false;  // we cull per-instance ourselves
+      inst.frustumCulled = false;
       this.game.scene.add(inst);
       this._instances.push(inst);
     }
@@ -99,14 +94,9 @@ export class TreeSystem {
     }
   }
 
-  /**
-   * Recompute instance matrices — visible trees get their transform,
-   * trees beyond cullDistance from player get a zero-scale matrix (hidden).
-   */
   _applyCulling(force = false) {
     if (this._instances.length === 0) return;
 
-    // Player position — default to origin if PlayerSystem missing
     const player = this.game.systems.find(s => s.position && s.input && s.constructor.name === 'PlayerSystem');
     const px = player ? player.position.x : 0;
     const pz = player ? player.position.z : 0;

@@ -11,6 +11,7 @@ import { CollisionsSystem } from './world/Collisions.js';
 import { TimeSystem } from './world/Time.js';
 import { PlayerSystem } from './player/Player.js';
 import { VirtualJoystick } from './player/Joystick.js';
+import { assetManager } from './assets/AssetManager.js';
 
 // --- Boot the game ---
 const canvas = document.getElementById('game-canvas');
@@ -48,7 +49,7 @@ game.addSystem(terrainSystem);
 // --- Collision system ---
 const collisionsSystem = new CollisionsSystem();
 
-// --- Trees (with distance culling) ---
+// --- Trees (with distance culling + AssetManager cache) ---
 const treeSystem = new TreeSystem(game, terrainSystem, {
   count: 40,
   areaSize: 180,
@@ -111,7 +112,7 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// --- Debug panel (top-left) with FPS meter ---
+// --- Debug panel (top-left) with FPS meter + cache status ---
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
 Object.assign(debugDiv.style, {
@@ -139,8 +140,13 @@ const fpsData = {
   history: [],
 };
 
+// Cache status — refreshed once every 2 seconds
+let cachedCount = -1;
+let cacheCheckTimer = 0;
+
 const debugSystem = {
-  update() {
+  update(delta) {
+    // FPS measurement
     fpsData.frames++;
     const now = performance.now();
     const elapsed = now - fpsData.lastTime;
@@ -154,6 +160,13 @@ const debugSystem = {
 
       fpsData.frames = 0;
       fpsData.lastTime = now;
+    }
+
+    // Cache status check every 2 seconds
+    cacheCheckTimer += delta;
+    if (cacheCheckTimer >= 2) {
+      cacheCheckTimer = 0;
+      assetManager.listCache().then((list) => { cachedCount = list.length; });
     }
 
     const h = timeSystem.getHour();
@@ -172,7 +185,8 @@ const debugSystem = {
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
       `camYaw: ${cameraSystem.yaw.toFixed(2)}\n` +
-      `obstacles: ${collisionsSystem.obstacles.length}`;
+      `obstacles: ${collisionsSystem.obstacles.length}\n` +
+      `<span style="color:#0ff">cached: ${cachedCount}</span>`;
   },
 };
 game.addSystem(debugSystem);
