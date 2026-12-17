@@ -29,11 +29,11 @@ const timeSystem = new TimeSystem({
 });
 game.addSystem(timeSystem);
 
-// --- Sky (reads timeSystem) ---
+// --- Sky ---
 const skySystem = new SkySystem(game, timeSystem);
 game.addSystem(skySystem);
 
-// --- Lighting (reads skySystem) ---
+// --- Lighting ---
 const lightingSystem = new LightingSystem(game, skySystem);
 game.addSystem(lightingSystem);
 
@@ -48,16 +48,17 @@ game.addSystem(terrainSystem);
 // --- Collision system ---
 const collisionsSystem = new CollisionsSystem();
 
-// --- Trees ---
+// --- Trees (with per-instance distance culling) ---
 const treeSystem = new TreeSystem(game, terrainSystem, {
   count: 40,
   areaSize: 180,
   minSpacing: 8,
   collisionRadius: 1.0,
   collisions: collisionsSystem,
+  cullDistance: 50,
 });
-//game.addSystem(treeSystem);
-//treeSystem.load();
+game.addSystem(treeSystem);
+treeSystem.load();
 
 // --- Rocks ---
 const rockSystem = new RockSystem(game, terrainSystem, {
@@ -77,9 +78,8 @@ const grassSystem = new GrassSystem(game, terrainSystem, {
   minSpacing: 0.8,
   minHeight: 0.35,
 });
-
-//game.addSystem(grassSystem);
-//grassSystem.load();
+game.addSystem(grassSystem);
+grassSystem.load();
 
 // --- Player ---
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
@@ -97,7 +97,7 @@ const wireSystem = {
   update() {
     playerSystem.input.x = joystick.x;
     playerSystem.input.y = joystick.y;
-    
+
     cameraSystem.setTarget(
       new THREE.Vector3(
         playerSystem.position.x,
@@ -139,7 +139,6 @@ const fpsData = {
 
 const debugSystem = {
   update() {
-    // FPS measurement — sampled every 0.5s
     fpsData.frames++;
     const now = performance.now();
     const elapsed = now - fpsData.lastTime;
@@ -147,22 +146,22 @@ const debugSystem = {
       fpsData.fps = (fpsData.frames * 1000) / elapsed;
       fpsData.history.push(fpsData.fps);
       if (fpsData.history.length > 30) fpsData.history.shift();
-      
+
       fpsData.avgFps = fpsData.history.reduce((a, b) => a + b, 0) / fpsData.history.length;
       fpsData.minFps = Math.min(...fpsData.history);
-      
+
       fpsData.frames = 0;
       fpsData.lastTime = now;
     }
-    
+
     const h = timeSystem.getHour();
     const hh = Math.floor(h);
     const mm = Math.floor((h - hh) * 60);
     const timeStr = `${hh.toString().padStart(2, '0')}:${mm.toString().padStart(2, '0')}`;
-    
+
     const info = game.renderer.info;
     const fpsColor = fpsData.fps >= 50 ? '#0f0' : fpsData.fps >= 30 ? '#ff0' : '#f44';
-    
+
     debugDiv.innerHTML =
       `<span style="color:${fpsColor}">FPS: ${fpsData.fps.toFixed(0)} (avg ${fpsData.avgFps.toFixed(0)}, min ${fpsData.minFps.toFixed(0)})</span>\n` +
       `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
