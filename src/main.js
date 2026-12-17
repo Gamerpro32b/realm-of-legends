@@ -23,9 +23,6 @@ const cameraSystem = new CameraSystem(game, {
 game.addSystem(cameraSystem);
 
 // --- Time (day/night cycle) ---
-// secondsPerMinute: 1 → 24 real minutes = 1 in-game day
-// Set to 0.1 for fast testing (2.4 real minutes = full day)
-// Set to 5 for slower, more cinematic (2 hours real = 1 day)
 const timeSystem = new TimeSystem({
   secondsPerMinute: 1,
   startHour: 8,
@@ -99,7 +96,7 @@ const wireSystem = {
   update() {
     playerSystem.input.x = joystick.x;
     playerSystem.input.y = joystick.y;
-
+    
     cameraSystem.setTarget(
       new THREE.Vector3(
         playerSystem.position.x,
@@ -111,7 +108,7 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// --- Debug panel (top-left) ---
+// --- Debug panel (top-left) with FPS meter ---
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
 Object.assign(debugDiv.style, {
@@ -119,24 +116,55 @@ Object.assign(debugDiv.style, {
   top: '10px',
   left: '10px',
   padding: '8px',
-  background: 'rgba(0,0,0,0.7)',
+  background: 'rgba(0,0,0,0.75)',
   color: '#0f0',
   fontFamily: 'monospace',
   fontSize: '11px',
   zIndex: '999',
   pointerEvents: 'none',
   whiteSpace: 'pre',
+  borderRadius: '4px',
 });
 document.body.appendChild(debugDiv);
 
+const fpsData = {
+  frames: 0,
+  lastTime: performance.now(),
+  fps: 0,
+  avgFps: 0,
+  minFps: 999,
+  history: [],
+};
+
 const debugSystem = {
   update() {
+    // FPS measurement — sampled every 0.5s
+    fpsData.frames++;
+    const now = performance.now();
+    const elapsed = now - fpsData.lastTime;
+    if (elapsed >= 500) {
+      fpsData.fps = (fpsData.frames * 1000) / elapsed;
+      fpsData.history.push(fpsData.fps);
+      if (fpsData.history.length > 30) fpsData.history.shift();
+      
+      fpsData.avgFps = fpsData.history.reduce((a, b) => a + b, 0) / fpsData.history.length;
+      fpsData.minFps = Math.min(...fpsData.history);
+      
+      fpsData.frames = 0;
+      fpsData.lastTime = now;
+    }
+    
     const h = timeSystem.getHour();
     const hh = Math.floor(h);
     const mm = Math.floor((h - hh) * 60);
     const timeStr = `${hh.toString().padStart(2, '0')}:${mm.toString().padStart(2, '0')}`;
-
-    debugDiv.textContent =
+    
+    const info = game.renderer.info;
+    const fpsColor = fpsData.fps >= 50 ? '#0f0' : fpsData.fps >= 30 ? '#ff0' : '#f44';
+    
+    debugDiv.innerHTML =
+      `<span style="color:${fpsColor}">FPS: ${fpsData.fps.toFixed(0)} (avg ${fpsData.avgFps.toFixed(0)}, min ${fpsData.minFps.toFixed(0)})</span>\n` +
+      `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
       `time: ${timeStr}\n` +
       `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +

@@ -1,179 +1,147 @@
 import * as THREE from 'three';
-import { Game } from './core/Game.js';
-import { CameraSystem } from './rendering/Camera.js';
-import { LightingSystem } from './rendering/Lighting.js';
-import { SkySystem } from './rendering/Sky.js';
-import { TerrainSystem } from './world/Terrain.js';
-import { TreeSystem } from './world/Trees.js';
-import { RockSystem } from './world/Rocks.js';
-import { GrassSystem } from './world/Grass.js';
-import { CollisionsSystem } from './world/Collisions.js';
-import { TimeSystem } from './world/Time.js';
-import { PlayerSystem } from './player/Player.js';
-import { VirtualJoystick } from './player/Joystick.js';
 
-// --- Boot the game ---
-const canvas = document.getElementById('game-canvas');
-const game = new Game(canvas);
+/**
+ * SkySystem — day/night gradient sky, driven by TimeSystem.
+ * Produces Nigerian savannah palette:
+ *   dawn: cool indigo → gold horizon
+ *   day: deep savannah blue zenith → pale warm horizon
+ *   sunset: rust-orange horizon
+ *   night: deep navy, no sun
+ *
+ * Also computes sun direction for LightingSystem each frame.
+ */
+export class SkySystem {
+  constructor(game, timeSystem, options = {}) {
+    this.game = game;
+    this.time = timeSystem;
 
-// --- Camera ---
-const cameraSystem = new CameraSystem(game, {
-  followSpeed: 4,
-});
-game.addSystem(cameraSystem);
+    // Sun direction vector — updated every frame. LightingSystem reads this.
+    this.sunDir = new THREE.Vector3(0, 1, 0);
 
-// --- Time (day/night cycle) ---
-const timeSystem = new TimeSystem({
-  secondsPerMinute: 1,
-  startHour: 8,
-});
-game.addSystem(timeSystem);
+    // Sun visibility 0–1 — how much the sun is above horizon.
+    this.sunVisibility = 1;
 
-// --- Sky (reads timeSystem) ---
-const skySystem = new SkySystem(game, timeSystem);
-game.addSystem(skySystem);
+    this.material = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+      uniforms: {
+        uTopColor:     { value: new THREE.Color(0x1e5fa8) },
+        uHorizonColor: { value: new THREE.Color(0xc9d8e8) },
+        uSunDir:       { value: new THREE.Vector3(0, 1, 0) },
+        uSunColor:     { value: new THREE.Color(0xfff2cc) },
+        uSunIntensity: { value: 1.0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldDir;
+        void main() {
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uTopColor, uHorizonColor, uSunDir, uSunColor;
+        uniform float uSunIntensity;
+        varying vec3 vWorldDir;
 
-// --- Lighting (reads skySystem) ---
-const lightingSystem = new LightingSystem(game, skySystem);
-game.addSystem(lightingSystem);
+        void main() {
+          vec3 dir = normalize(vWorldDir);
+          float h = clamp(dir.y, 0.0, 1.0);
 
-// --- Terrain ---
-const terrainSystem = new TerrainSystem(game, {
-  size: 200,
-  segments: 128,
-  maxHeight: 12,
-});
-game.addSystem(terrainSystem);
+          // Tighter horizon transition — horizon color only at the bottom 10°
+          vec3 col = mix(uHorizonColor, uTopColor, smoothstep(0.0, 0.18, h));
 
-// --- Collision system ---
-const collisionsSystem = new CollisionsSystem();
+          // Soft sun glow around the sun direction
+          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+          float glow = pow(sunDot, 32.0) * 0.6 + pow(sunDot, 256.0) * 1.5;
+          col += uSunColor * glow * uSunIntensity * smoothstep(0.0, 0.25, h);
 
-// --- Trees ---
-const treeSystem = new TreeSystem(game, terrainSystem, {
-  count: 40,
-  areaSize: 180,
-  minSpacing: 8,
-  collisionRadius: 1.0,
-  collisions: collisionsSystem,
-});
-game.addSystem(treeSystem);
-treeSystem.load();
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
 
-// --- Rocks ---
-const rockSystem = new RockSystem(game, terrainSystem, {
-  count: 60,
-  areaSize: 180,
-  minSpacing: 4,
-  collisionRadius: 0.8,
-  collisions: collisionsSystem,
-});
-game.addSystem(rockSystem);
-rockSystem.load();
+    // Sky dome radius 900 — must be < camera.far (1000)
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), this.material);
+    this.dome.frustumCulled = false;
+    game.scene.add(this.dome);
+    game.scene.background = null;
 
-// --- Grass ---
-const grassSystem = new GrassSystem(game, terrainSystem, {
-  count: 800,
-  areaSize: 180,
-  minSpacing: 0.8,
-  minHeight: 0.35,
-});
-game.addSystem(grassSystem);
-grassSystem.load();
+    this.update(0, 0);
+  }
 
-// --- Player ---
-const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
-  modelPath: '/models/player.glb',
-  playerRadius: 0.5,
-});
-game.addSystem(playerSystem);
+  _computeSunDirection(hour) {
+    const dayProgress = (hour - 6) / 12;
+    const elevation = Math.sin(dayProgress * Math.PI);
+    const elevationAngle = elevation * (Math.PI / 2);
+    const azimuth = Math.PI * (0.5 + dayProgress);
 
-// --- Joystick ---
-const joystick = new VirtualJoystick();
-game.addSystem(joystick);
+    const cosEl = Math.cos(elevationAngle);
+    return new THREE.Vector3(
+      Math.sin(azimuth) * cosEl,
+      Math.sin(elevationAngle),
+      Math.cos(azimuth) * cosEl
+    ).normalize();
+  }
 
-// --- Wire joystick → player input, camera → player position ---
-const wireSystem = {
-  update() {
-    playerSystem.input.x = joystick.x;
-    playerSystem.input.y = joystick.y;
-    
-    cameraSystem.setTarget(
-      new THREE.Vector3(
-        playerSystem.position.x,
-        playerSystem.position.y + 1.6,
-        playerSystem.position.z
-      )
-    );
-  },
-};
-game.addSystem(wireSystem);
+  _computeSkyColors(hour) {
+    // Nigerian savannah palette — corrected for realistic daylight
+    const palette = [
+      { h: 0,  top: 0x05081a, horizon: 0x14182e },  // midnight
+      { h: 5,  top: 0x0a1030, horizon: 0x2e2438 },  // pre-dawn
+      { h: 6,  top: 0x2a3560, horizon: 0xc98a68 },  // dawn (indigo → warm)
+      { h: 7,  top: 0x4a78b0, horizon: 0xe0b890 },  // early morning (blue with warm horizon)
+      { h: 9,  top: 0x3a7cc0, horizon: 0xc8d0d8 },  // mid-morning (clear blue, pale horizon)
+      { h: 12, top: 0x2a6cb0, horizon: 0xd9d4c0 },  // noon (deep blue, pale warm horizon)
+      { h: 15, top: 0x2a6cb0, horizon: 0xd0c8b0 },  // afternoon
+      { h: 17, top: 0x2a5a98, horizon: 0xd0a878 },  // late afternoon (warming)
+      { h: 18, top: 0x3a4878, horizon: 0xd07a48 },  // sunset starts (rust horizon)
+      { h: 19, top: 0x1a2a58, horizon: 0x9a3a20 },  // sunset peak (deep orange)
+      { h: 20, top: 0x0a1230, horizon: 0x2e2038 },  // dusk
+      { h: 21, top: 0x05081a, horizon: 0x14182e },  // night
+      { h: 24, top: 0x05081a, horizon: 0x14182e },  // midnight
+    ];
 
-// --- Debug panel (top-left) with FPS meter ---
-const debugDiv = document.createElement('div');
-debugDiv.id = 'debug-panel';
-Object.assign(debugDiv.style, {
-  position: 'fixed',
-  top: '10px',
-  left: '10px',
-  padding: '8px',
-  background: 'rgba(0,0,0,0.75)',
-  color: '#0f0',
-  fontFamily: 'monospace',
-  fontSize: '11px',
-  zIndex: '999',
-  pointerEvents: 'none',
-  whiteSpace: 'pre',
-  borderRadius: '4px',
-});
-document.body.appendChild(debugDiv);
-
-const fpsData = {
-  frames: 0,
-  lastTime: performance.now(),
-  fps: 0,
-  avgFps: 0,
-  minFps: 999,
-  history: [],
-};
-
-const debugSystem = {
-  update() {
-    // FPS measurement — sampled every 0.5s
-    fpsData.frames++;
-    const now = performance.now();
-    const elapsed = now - fpsData.lastTime;
-    if (elapsed >= 500) {
-      fpsData.fps = (fpsData.frames * 1000) / elapsed;
-      fpsData.history.push(fpsData.fps);
-      if (fpsData.history.length > 30) fpsData.history.shift();
-      
-      fpsData.avgFps = fpsData.history.reduce((a, b) => a + b, 0) / fpsData.history.length;
-      fpsData.minFps = Math.min(...fpsData.history);
-      
-      fpsData.frames = 0;
-      fpsData.lastTime = now;
+    let a = palette[0];
+    let b = palette[palette.length - 1];
+    for (let i = 0; i < palette.length - 1; i++) {
+      if (hour >= palette[i].h && hour <= palette[i + 1].h) {
+        a = palette[i];
+        b = palette[i + 1];
+        break;
+      }
     }
-    
-    const h = timeSystem.getHour();
-    const hh = Math.floor(h);
-    const mm = Math.floor((h - hh) * 60);
-    const timeStr = `${hh.toString().padStart(2, '0')}:${mm.toString().padStart(2, '0')}`;
-    
-    const info = game.renderer.info;
-    const fpsColor = fpsData.fps >= 50 ? '#0f0' : fpsData.fps >= 30 ? '#ff0' : '#f44';
-    
-    debugDiv.innerHTML =
-      `<span style="color:${fpsColor}">FPS: ${fpsData.fps.toFixed(0)} (avg ${fpsData.avgFps.toFixed(0)}, min ${fpsData.minFps.toFixed(0)})</span>\n` +
-      `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
-      `time: ${timeStr}\n` +
-      `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
-      `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
-      `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
-      `camYaw: ${cameraSystem.yaw.toFixed(2)}\n` +
-      `obstacles: ${collisionsSystem.obstacles.length}`;
-  },
-};
-game.addSystem(debugSystem);
+    const t = (b.h === a.h) ? 0 : (hour - a.h) / (b.h - a.h);
 
-// --- Show the scene ---
-game.start();
+    const top = new THREE.Color(a.top).lerp(new THREE.Color(b.top), t);
+    const horizon = new THREE.Color(a.horizon).lerp(new THREE.Color(b.horizon), t);
+    return { top, horizon };
+  }
+
+  update(_delta, _elapsed) {
+    const hour = this.time.getHour();
+
+    this.sunDir.copy(this._computeSunDirection(hour));
+    this.sunVisibility = THREE.MathUtils.clamp(this.sunDir.y * 2.5 + 0.2, 0, 1);
+
+    const { top, horizon } = this._computeSkyColors(hour);
+
+    this.material.uniforms.uTopColor.value.copy(top);
+    this.material.uniforms.uHorizonColor.value.copy(horizon);
+    this.material.uniforms.uSunDir.value.copy(this.sunDir);
+    this.material.uniforms.uSunIntensity.value = this.sunVisibility;
+
+    const sunColor = new THREE.Color();
+    if (hour < 7 || hour > 17) {
+      sunColor.setHex(0xffaa55);
+    } else {
+      sunColor.setHex(0xfff2cc);
+    }
+    this.material.uniforms.uSunColor.value.copy(sunColor);
+
+    if (this.game.camera) {
+      this.dome.position.copy(this.game.camera.position);
+    }
+  }
+}
