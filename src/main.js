@@ -7,37 +7,31 @@ import { TerrainSystem } from './world/Terrain.js';
 import { TreeSystem } from './world/Trees.js';
 import { RockSystem } from './world/Rocks.js';
 import { GrassSystem } from './world/Grass.js';
+import { BirdSystem } from './world/Birds.js';
 import { CollisionsSystem } from './world/Collisions.js';
 import { TimeSystem } from './world/Time.js';
 import { PlayerSystem } from './player/Player.js';
 import { VirtualJoystick } from './player/Joystick.js';
 import { assetManager } from './assets/AssetManager.js';
 
-// --- Boot the game ---
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
 
-// --- Camera ---
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
 
-// --- Time ---
-// TESTING: fast night (22:00 start, 0.1 = 2.4 min per day)
 const timeSystem = new TimeSystem({
   secondsPerMinute: 0.1,
   startHour: 22,
 });
 game.addSystem(timeSystem);
 
-// --- Sky (with stars + moon) ---
 const skySystem = new SkySystem(game, timeSystem);
 game.addSystem(skySystem);
 
-// --- Lighting ---
 const lightingSystem = new LightingSystem(game, skySystem);
 game.addSystem(lightingSystem);
 
-// --- Terrain ---
 const terrainSystem = new TerrainSystem(game, {
   size: 200,
   segments: 128,
@@ -45,10 +39,8 @@ const terrainSystem = new TerrainSystem(game, {
 });
 game.addSystem(terrainSystem);
 
-// --- Collisions ---
 const collisionsSystem = new CollisionsSystem();
 
-// --- Trees (optimized + LOD) ---
 const treeSystem = new TreeSystem(game, terrainSystem, {
   count: 40,
   areaSize: 180,
@@ -61,7 +53,6 @@ const treeSystem = new TreeSystem(game, terrainSystem, {
 game.addSystem(treeSystem);
 treeSystem.load();
 
-// --- Rocks (optimized) ---
 const rockSystem = new RockSystem(game, terrainSystem, {
   count: 60,
   areaSize: 180,
@@ -73,7 +64,6 @@ const rockSystem = new RockSystem(game, terrainSystem, {
 game.addSystem(rockSystem);
 rockSystem.load();
 
-// --- Grass (optimized) ---
 const grassSystem = new GrassSystem(game, terrainSystem, {
   count: 200,
   areaSize: 180,
@@ -84,18 +74,26 @@ const grassSystem = new GrassSystem(game, terrainSystem, {
 game.addSystem(grassSystem);
 grassSystem.load();
 
-// --- Player ---
+const birdSystem = new BirdSystem(game, {
+  count: 15,
+  minRadius: 25,
+  maxRadius: 80,
+  minHeight: 15,
+  maxHeight: 40,
+  speed: 6,
+});
+game.addSystem(birdSystem);
+birdSystem.load();
+
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
   modelPath: '/models/player.glb',
   playerRadius: 0.5,
 });
 game.addSystem(playerSystem);
 
-// --- Joystick ---
 const joystick = new VirtualJoystick();
 game.addSystem(joystick);
 
-// --- Wire ---
 const wireSystem = {
   update() {
     playerSystem.input.x = joystick.x;
@@ -111,7 +109,6 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// --- Debug panel ---
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
 Object.assign(debugDiv.style, {
