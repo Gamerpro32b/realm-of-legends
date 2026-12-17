@@ -13,27 +13,21 @@ import { PlayerSystem } from './player/Player.js';
 import { VirtualJoystick } from './player/Joystick.js';
 import { assetManager } from './assets/AssetManager.js';
 
-// --- Boot the game ---
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
 
-// --- Camera ---
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
 
-// --- Time ---
 const timeSystem = new TimeSystem({ secondsPerMinute: 1, startHour: 8 });
 game.addSystem(timeSystem);
 
-// --- Sky ---
 const skySystem = new SkySystem(game, timeSystem);
 game.addSystem(skySystem);
 
-// --- Lighting ---
 const lightingSystem = new LightingSystem(game, skySystem);
 game.addSystem(lightingSystem);
 
-// --- Terrain ---
 const terrainSystem = new TerrainSystem(game, {
   size: 200,
   segments: 128,
@@ -41,57 +35,54 @@ const terrainSystem = new TerrainSystem(game, {
 });
 game.addSystem(terrainSystem);
 
-// --- Collisions ---
 const collisionsSystem = new CollisionsSystem();
 
-// --- Trees (LOD: near full model, mid cheap tree, far culled) ---
+// Trees — tighter LOD distances
 const treeSystem = new TreeSystem(game, terrainSystem, {
   count: 40,
   areaSize: 180,
   minSpacing: 8,
   collisionRadius: 1.0,
   collisions: collisionsSystem,
-  lod0Dist: 25,
-  lod1Dist: 50,
+  lod0Dist: 20,   // full tree within 20 units
+  lod1Dist: 40,   // cheap tree 20–40 units
+  // beyond 40 → culled
 });
 game.addSystem(treeSystem);
 treeSystem.load();
 
-// --- Rocks (tightened culling) ---
+// Rocks — tighter culling
 const rockSystem = new RockSystem(game, terrainSystem, {
   count: 60,
   areaSize: 180,
   minSpacing: 4,
   collisionRadius: 0.8,
   collisions: collisionsSystem,
-  cullDistance: 30,
+  cullDistance: 20,
 });
 game.addSystem(rockSystem);
 rockSystem.load();
 
-// --- Grass (tightened culling) ---
+// Grass — 200 clumps, tighter culling
 const grassSystem = new GrassSystem(game, terrainSystem, {
-  count: 800,
+  count: 200,
   areaSize: 180,
   minSpacing: 0.8,
   minHeight: 0.35,
-  cullDistance: 20,
+  cullDistance: 15,
 });
 game.addSystem(grassSystem);
 grassSystem.load();
 
-// --- Player ---
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
   modelPath: '/models/player.glb',
   playerRadius: 0.5,
 });
 game.addSystem(playerSystem);
 
-// --- Joystick ---
 const joystick = new VirtualJoystick();
 game.addSystem(joystick);
 
-// --- Wire ---
 const wireSystem = {
   update() {
     playerSystem.input.x = joystick.x;
@@ -107,7 +98,6 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// --- Debug panel ---
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
 Object.assign(debugDiv.style, {
