@@ -92,7 +92,7 @@ export class TreeSystem {
 
     for (const mesh of meshes) {
       const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, this._placements.length);
-      inst.castShadow = true;
+      inst.castShadow = false;
       inst.receiveShadow = true;
       inst.frustumCulled = false;
       this.game.scene.add(inst);
