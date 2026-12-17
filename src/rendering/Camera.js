@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 
 /**
- * CameraSystem — free-orbit follow camera.
+ * CameraSystem — action-RPG follow camera.
  * - Always follows the player (position = target + offset).
  * - Drag on the right half of the screen to orbit (yaw + pitch).
  * - View button cycles Close / Medium / Far.
- * - NOTHING else changes yaw — no fighting with player rotation.
  */
 export class CameraSystem {
   constructor(game, options = {}) {
@@ -14,25 +13,26 @@ export class CameraSystem {
 
     this.target = new THREE.Vector3(0, 2, 0);
 
-    // View presets — distance + height + pitch
+    // View presets tuned to match "Shadow of Death"-style mobile ARPG
+    // Close = over-shoulder view, Medium = comfortable play view, Far = exploration view
     this.presets = [
-      { name: 'Close',  distance: 5.5, height: 3.5, pitch: 0.25 },
-      { name: 'Medium', distance: 8.0, height: 5.0, pitch: 0.35 },
-      { name: 'Far',    distance: 13.0, height: 8.0, pitch: 0.45 },
+      { name: 'Close',  distance: 4.0,  pitch: 0.20 },  // over shoulder
+      { name: 'Medium', distance: 5.5,  pitch: 0.28 },  // default
+      { name: 'Far',    distance: 9.0,  pitch: 0.42 },  // exploration
     ];
     this.presetIndex = 1; // start at Medium
 
     // Orbit state
-    this.yaw = 0;           // around Y axis (radians)
-    this.pitch = 0.35;      // elevation angle (radians)
+    this.yaw = 0;
+    this.pitch = this.presets[this.presetIndex].pitch;
     this.followSpeed = options.followSpeed ?? 6;
 
     // Drag state
     this._dragTouchId = null;
     this._lastX = 0;
     this._lastY = 0;
-    this.rotateSpeedX = 0.008;   // radians per pixel (yaw)
-    this.rotateSpeedY = 0.006;   // radians per pixel (pitch)
+    this.rotateSpeedX = 0.008;
+    this.rotateSpeedY = 0.006;
 
     this._desired = new THREE.Vector3();
 
@@ -64,7 +64,6 @@ export class CameraSystem {
           this._lastY = t.clientY;
           this.yaw -= dx * this.rotateSpeedX;
           this.pitch += dy * this.rotateSpeedY;
-          // Clamp pitch to a sane range
           this.pitch = Math.max(0.05, Math.min(1.2, this.pitch));
           break;
         }
@@ -104,7 +103,7 @@ export class CameraSystem {
       this.presetIndex = (this.presetIndex + 1) % this.presets.length;
       const p = this.presets[this.presetIndex];
       this.viewButton.textContent = 'View: ' + p.name;
-      this.pitch = p.pitch; // also set pitch per preset for consistent feel
+      this.pitch = p.pitch;
     });
     document.body.appendChild(this.viewButton);
   }
@@ -124,7 +123,6 @@ export class CameraSystem {
   _updateCameraPosition(lerpT) {
     const p = this.presets[this.presetIndex];
 
-    // Position camera around target at (yaw, pitch, distance)
     const horizontalDist = Math.cos(this.pitch) * p.distance;
     const verticalDist = Math.sin(this.pitch) * p.distance;
 
