@@ -3,6 +3,7 @@ import * as THREE from 'three';
 /**
  * SkySystem — day/night gradient sky, driven by TimeSystem.
  * Includes: gradient sky, sun glow, stars (at night), moon (at night).
+ * Moon elevation is clamped so it stays visible above the horizon (not at zenith).
  */
 export class SkySystem {
   constructor(game, timeSystem, options = {}) {
@@ -13,7 +14,7 @@ export class SkySystem {
     this.sunVisibility = 1;
 
     // ================================================================
-    // 1. GRADIENT SKY DOME (existing)
+    // 1. GRADIENT SKY DOME
     // ================================================================
     this.material = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -59,13 +60,13 @@ export class SkySystem {
     game.scene.background = null;
 
     // ================================================================
-    // 2. STARS — fixed points on a sphere
+    // 2. STARS
     // ================================================================
     this.stars = this._createStars();
     game.scene.add(this.stars);
 
     // ================================================================
-    // 3. MOON — bright disc opposite the sun
+    // 3. MOON
     // ================================================================
     this.moon = this._createMoon();
     game.scene.add(this.moon);
@@ -73,10 +74,6 @@ export class SkySystem {
     this.update(0, 0);
   }
 
-  /**
-   * Create a field of stars on a large sphere.
-   * Uses BufferGeometry + Points — very cheap (1500 points = 1500 vertices).
-   */
   _createStars() {
     const starCount = 1500;
     const radius = 850;
@@ -85,10 +82,9 @@ export class SkySystem {
     const colors = new Float32Array(starCount * 3);
 
     for (let i = 0; i < starCount; i++) {
-      // Random direction on upper hemisphere only (y > 0.1)
       const theta = Math.random() * Math.PI * 2;
-      const u = Math.random();                  // 0..1
-      const y = 0.05 + u * 0.95;                // hemisphere
+      const u = Math.random();
+      const y = 0.05 + u * 0.95;
       const r = Math.sqrt(Math.max(0, 1 - y * y));
       const x = Math.cos(theta) * r;
       const z = Math.sin(theta) * r;
@@ -97,14 +93,12 @@ export class SkySystem {
       positions[i * 3 + 1] = y * radius;
       positions[i * 3 + 2] = z * radius;
 
-      // Slight color variation — cool white / blue-white / warm white
       const tint = Math.random();
       let cr, cg, cb;
-      if (tint < 0.5)      { cr = 1.0; cg = 1.0; cb = 1.0; }       // white
-      else if (tint < 0.8) { cr = 0.85; cg = 0.95; cb = 1.0; }     // blue-white
-      else                 { cr = 1.0; cg = 0.95; cb = 0.8; }      // warm white
+      if (tint < 0.5)      { cr = 1.0; cg = 1.0; cb = 1.0; }
+      else if (tint < 0.8) { cr = 0.85; cg = 0.95; cb = 1.0; }
+      else                 { cr = 1.0; cg = 0.95; cb = 0.8; }
 
-      // Brightness variation
       const b = 0.6 + Math.random() * 0.4;
       colors[i * 3]     = cr * b;
       colors[i * 3 + 1] = cg * b;
@@ -120,7 +114,7 @@ export class SkySystem {
       sizeAttenuation: false,
       vertexColors: true,
       transparent: true,
-      opacity: 0.0,           // starts invisible (day) — fades in at night
+      opacity: 0.0,
       depthWrite: false,
       fog: false,
       toneMapped: false,
@@ -131,20 +125,18 @@ export class SkySystem {
     return points;
   }
 
-  /**
-   * Create a moon disc — a bright sphere placed opposite the sun.
-   */
   _createMoon() {
     const geo = new THREE.SphereGeometry(30, 16, 16);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xfff8e0,
       transparent: true,
-      opacity: 0.0,           // starts invisible (day) — fades in at night
+      opacity: 0.0,
       fog: false,
       toneMapped: false,
     });
     const moon = new THREE.Mesh(geo, mat);
     moon.frustumCulled = false;
+    moon.renderOrder = 2;
     return moon;
   }
 
@@ -214,25 +206,24 @@ export class SkySystem {
     this.material.uniforms.uSunColor.value.copy(sunColor);
 
     // --- STARS fade in at night ---
-    // Full night when sunVisibility < 0.3
     const nightFactor = 1 - this.sunVisibility;
-    const starOpacity = Math.max(0, (nightFactor - 0.5) * 2);   // 0 → 1 when nightFactor crosses 0.5
+    const starOpacity = Math.max(0, (nightFactor - 0.5) * 2);
     this.stars.material.opacity = starOpacity;
 
-    // --- MOON visible when sun is below horizon ---
-    // Moon is opposite the sun (antipode on the sphere)
+    // --- MOON ---
+    // Position: opposite sun, elevation clamped so visible above horizon
     const moonDir = this.sunDir.clone().multiplyScalar(-1);
+    if (moonDir.y > 0.82) moonDir.y = 0.82;
+    moonDir.normalize();
     this.moon.position.copy(moonDir).multiplyScalar(800);
 
-    // Moon only visible when sun is down (nightFactor > 0.5)
     const moonOpacity = Math.max(0, (nightFactor - 0.5) * 2);
     this.moon.material.opacity = moonOpacity;
 
-    // Follow camera so sky never gets closer
     if (this.game.camera) {
       this.dome.position.copy(this.game.camera.position);
       this.stars.position.copy(this.game.camera.position);
-      // Moon position is relative to world center — it's fine as is
+      // Moon stays at fixed world position — always visible above horizon
     }
   }
 }
