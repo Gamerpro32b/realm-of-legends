@@ -2,25 +2,19 @@ import * as THREE from 'three';
 
 /**
  * SkySystem — day/night gradient sky, driven by TimeSystem.
- * Produces Nigerian savannah palette:
- *   dawn: cool indigo → gold horizon
- *   day: deep savannah blue zenith → pale warm horizon
- *   sunset: rust-orange horizon
- *   night: deep navy, no sun
- *
- * Also computes sun direction for LightingSystem each frame.
+ * Includes: gradient sky, sun glow, stars (at night), moon (at night).
  */
 export class SkySystem {
   constructor(game, timeSystem, options = {}) {
     this.game = game;
     this.time = timeSystem;
 
-    // Sun direction vector — updated every frame. LightingSystem reads this.
     this.sunDir = new THREE.Vector3(0, 1, 0);
-
-    // Sun visibility 0–1 — how much the sun is above horizon.
     this.sunVisibility = 1;
 
+    // ================================================================
+    // 1. GRADIENT SKY DOME (existing)
+    // ================================================================
     this.material = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -48,11 +42,8 @@ export class SkySystem {
         void main() {
           vec3 dir = normalize(vWorldDir);
           float h = clamp(dir.y, 0.0, 1.0);
-
-          // Tighter horizon transition — horizon color only at the bottom 10°
           vec3 col = mix(uHorizonColor, uTopColor, smoothstep(0.0, 0.18, h));
 
-          // Soft sun glow around the sun direction
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
           float glow = pow(sunDot, 32.0) * 0.6 + pow(sunDot, 256.0) * 1.5;
           col += uSunColor * glow * uSunIntensity * smoothstep(0.0, 0.25, h);
@@ -62,13 +53,99 @@ export class SkySystem {
       `,
     });
 
-    // Sky dome radius 900 — must be < camera.far (1000)
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), this.material);
     this.dome.frustumCulled = false;
     game.scene.add(this.dome);
     game.scene.background = null;
 
+    // ================================================================
+    // 2. STARS — fixed points on a sphere
+    // ================================================================
+    this.stars = this._createStars();
+    game.scene.add(this.stars);
+
+    // ================================================================
+    // 3. MOON — bright disc opposite the sun
+    // ================================================================
+    this.moon = this._createMoon();
+    game.scene.add(this.moon);
+
     this.update(0, 0);
+  }
+
+  /**
+   * Create a field of stars on a large sphere.
+   * Uses BufferGeometry + Points — very cheap (1500 points = 1500 vertices).
+   */
+  _createStars() {
+    const starCount = 1500;
+    const radius = 850;
+
+    const positions = new Float32Array(starCount * 3);
+    const colors = new Float32Array(starCount * 3);
+
+    for (let i = 0; i < starCount; i++) {
+      // Random direction on upper hemisphere only (y > 0.1)
+      const theta = Math.random() * Math.PI * 2;
+      const u = Math.random();                  // 0..1
+      const y = 0.05 + u * 0.95;                // hemisphere
+      const r = Math.sqrt(Math.max(0, 1 - y * y));
+      const x = Math.cos(theta) * r;
+      const z = Math.sin(theta) * r;
+
+      positions[i * 3]     = x * radius;
+      positions[i * 3 + 1] = y * radius;
+      positions[i * 3 + 2] = z * radius;
+
+      // Slight color variation — cool white / blue-white / warm white
+      const tint = Math.random();
+      let cr, cg, cb;
+      if (tint < 0.5)      { cr = 1.0; cg = 1.0; cb = 1.0; }       // white
+      else if (tint < 0.8) { cr = 0.85; cg = 0.95; cb = 1.0; }     // blue-white
+      else                 { cr = 1.0; cg = 0.95; cb = 0.8; }      // warm white
+
+      // Brightness variation
+      const b = 0.6 + Math.random() * 0.4;
+      colors[i * 3]     = cr * b;
+      colors[i * 3 + 1] = cg * b;
+      colors[i * 3 + 2] = cb * b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const mat = new THREE.PointsMaterial({
+      size: 2.2,
+      sizeAttenuation: false,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.0,           // starts invisible (day) — fades in at night
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    return points;
+  }
+
+  /**
+   * Create a moon disc — a bright sphere placed opposite the sun.
+   */
+  _createMoon() {
+    const geo = new THREE.SphereGeometry(30, 16, 16);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xfff8e0,
+      transparent: true,
+      opacity: 0.0,           // starts invisible (day) — fades in at night
+      fog: false,
+      toneMapped: false,
+    });
+    const moon = new THREE.Mesh(geo, mat);
+    moon.frustumCulled = false;
+    return moon;
   }
 
   _computeSunDirection(hour) {
@@ -86,23 +163,21 @@ export class SkySystem {
   }
 
   _computeSkyColors(hour) {
-    // Nigerian savannah palette — corrected for realistic daylight
     const palette = [
-      { h: 0,  top: 0x05081a, horizon: 0x14182e },  // midnight
-      { h: 5,  top: 0x0a1030, horizon: 0x2e2438 },  // pre-dawn
-      { h: 6,  top: 0x2a3560, horizon: 0xc98a68 },  // dawn (indigo → warm)
-      { h: 7,  top: 0x4a78b0, horizon: 0xe0b890 },  // early morning (blue with warm horizon)
-      { h: 9,  top: 0x3a7cc0, horizon: 0xc8d0d8 },  // mid-morning (clear blue, pale horizon)
-      { h: 12, top: 0x2a6cb0, horizon: 0xd9d4c0 },  // noon (deep blue, pale warm horizon)
-      { h: 15, top: 0x2a6cb0, horizon: 0xd0c8b0 },  // afternoon
-      { h: 17, top: 0x2a5a98, horizon: 0xd0a878 },  // late afternoon (warming)
-      { h: 18, top: 0x3a4878, horizon: 0xd07a48 },  // sunset starts (rust horizon)
-      { h: 19, top: 0x1a2a58, horizon: 0x9a3a20 },  // sunset peak (deep orange)
-      { h: 20, top: 0x0a1230, horizon: 0x2e2038 },  // dusk
-      { h: 21, top: 0x05081a, horizon: 0x14182e },  // night
-      { h: 24, top: 0x05081a, horizon: 0x14182e },  // midnight
+      { h: 0,  top: 0x05081a, horizon: 0x14182e },
+      { h: 5,  top: 0x0a1030, horizon: 0x2e2438 },
+      { h: 6,  top: 0x2a3560, horizon: 0xc98a68 },
+      { h: 7,  top: 0x4a78b0, horizon: 0xe0b890 },
+      { h: 9,  top: 0x3a7cc0, horizon: 0xc8d0d8 },
+      { h: 12, top: 0x2a6cb0, horizon: 0xd9d4c0 },
+      { h: 15, top: 0x2a6cb0, horizon: 0xd0c8b0 },
+      { h: 17, top: 0x2a5a98, horizon: 0xd0a878 },
+      { h: 18, top: 0x3a4878, horizon: 0xd07a48 },
+      { h: 19, top: 0x1a2a58, horizon: 0x9a3a20 },
+      { h: 20, top: 0x0a1230, horizon: 0x2e2038 },
+      { h: 21, top: 0x05081a, horizon: 0x14182e },
+      { h: 24, top: 0x05081a, horizon: 0x14182e },
     ];
-
     let a = palette[0];
     let b = palette[palette.length - 1];
     for (let i = 0; i < palette.length - 1; i++) {
@@ -113,7 +188,6 @@ export class SkySystem {
       }
     }
     const t = (b.h === a.h) ? 0 : (hour - a.h) / (b.h - a.h);
-
     const top = new THREE.Color(a.top).lerp(new THREE.Color(b.top), t);
     const horizon = new THREE.Color(a.horizon).lerp(new THREE.Color(b.horizon), t);
     return { top, horizon };
@@ -126,7 +200,6 @@ export class SkySystem {
     this.sunVisibility = THREE.MathUtils.clamp(this.sunDir.y * 2.5 + 0.2, 0, 1);
 
     const { top, horizon } = this._computeSkyColors(hour);
-
     this.material.uniforms.uTopColor.value.copy(top);
     this.material.uniforms.uHorizonColor.value.copy(horizon);
     this.material.uniforms.uSunDir.value.copy(this.sunDir);
@@ -140,8 +213,26 @@ export class SkySystem {
     }
     this.material.uniforms.uSunColor.value.copy(sunColor);
 
+    // --- STARS fade in at night ---
+    // Full night when sunVisibility < 0.3
+    const nightFactor = 1 - this.sunVisibility;
+    const starOpacity = Math.max(0, (nightFactor - 0.5) * 2);   // 0 → 1 when nightFactor crosses 0.5
+    this.stars.material.opacity = starOpacity;
+
+    // --- MOON visible when sun is below horizon ---
+    // Moon is opposite the sun (antipode on the sphere)
+    const moonDir = this.sunDir.clone().multiplyScalar(-1);
+    this.moon.position.copy(moonDir).multiplyScalar(800);
+
+    // Moon only visible when sun is down (nightFactor > 0.5)
+    const moonOpacity = Math.max(0, (nightFactor - 0.5) * 2);
+    this.moon.material.opacity = moonOpacity;
+
+    // Follow camera so sky never gets closer
     if (this.game.camera) {
       this.dome.position.copy(this.game.camera.position);
+      this.stars.position.copy(this.game.camera.position);
+      // Moon position is relative to world center — it's fine as is
     }
   }
 }
