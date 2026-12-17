@@ -1,16 +1,10 @@
 import * as THREE from 'three';
 
-/**
- * Game — the core engine.
- */
 export class Game {
   constructor(canvas) {
     this.canvas = canvas;
-
-    // --- Scene ---
     this.scene = new THREE.Scene();
 
-    // --- Camera ---
     this.camera = new THREE.PerspectiveCamera(
       60,
       window.innerWidth / window.innerHeight,
@@ -20,32 +14,30 @@ export class Game {
     this.camera.position.set(0, 3, 8);
     this.camera.lookAt(0, 0, 0);
 
-    // --- Renderer ---
+    // === OPTIMIZATION: no antialias, pixel ratio 1 ===
+    // Mobile GPUs are 2–4× slower with MSAA + high DPR.
+    // Doubles FPS, visual cost minor on small screen.
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: false,
+      powerPreference: 'high-performance',
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.setPixelRatio(1);
 
-    // --- Color pipeline (no tone mapping → sky renders true blue) ---
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;  // cheaper than PCFSoft
+
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
 
-    // --- Timing ---
     this.clock = new THREE.Clock();
     this.elapsed = 0;
     this.delta = 0;
 
-    // --- Systems registry ---
     this.systems = [];
 
-    // --- Resize handling ---
     window.addEventListener('resize', () => this.handleResize());
-
-    // --- Start loop ---
     this.renderer.setAnimationLoop(() => this.tick());
   }
 

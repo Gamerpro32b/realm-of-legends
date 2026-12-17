@@ -1,10 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { assetManager } from '../assets/AssetManager.js';
 
-/**
- * RockSystem — scatters rocks with per-instance distance culling.
- * Collisions still register for ALL rocks.
- */
 export class RockSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
@@ -18,23 +14,20 @@ export class RockSystem {
     this.collisionRadius = options.collisionRadius ?? 0.8;
     this.collisions = options.collisions ?? null;
 
-    this.cullDistance = options.cullDistance ?? 40;
-    this.cullInterval = options.cullInterval ?? 0.2;
+    this.cullDistance = options.cullDistance ?? 20;
+    this.cullInterval = options.cullInterval ?? 0.25;
 
-    this.loader = new GLTFLoader();
     this.template = null;
     this._placements = [];
     this._instances = [];
     this._cullTimer = 0;
     this._dummy = new THREE.Object3D();
-    this._zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
   }
 
   async load() {
     try {
-      const gltf = await this.loader.loadAsync(this.modelPath);
+      const gltf = await assetManager.load(this.modelPath);
       this.template = gltf.scene;
-
       this.template.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
@@ -42,13 +35,12 @@ export class RockSystem {
           o.material = o.material.clone();
         }
       });
-
       this._generatePlacements();
       this._buildInstances();
       this._registerCollisions();
-      this._applyCulling(true);
+      this._applyCulling();
     } catch (err) {
-      console.error('[RockSystem] Failed to load model:', this.modelPath, err);
+      console.error('[RockSystem] Failed:', this.modelPath, err);
     }
   }
 
@@ -83,6 +75,7 @@ export class RockSystem {
       inst.castShadow = true;
       inst.receiveShadow = true;
       inst.frustumCulled = false;
+      inst.count = 0;
       this.game.scene.add(inst);
       this._instances.push(inst);
     }
@@ -95,31 +88,30 @@ export class RockSystem {
     }
   }
 
-  _applyCulling(force = false) {
+  _applyCulling() {
     if (this._instances.length === 0) return;
 
     const player = this.game.systems.find(s => s.position && s.input && s.constructor.name === 'PlayerSystem');
     const px = player ? player.position.x : 0;
     const pz = player ? player.position.z : 0;
-
     const cullSq = this.cullDistance * this.cullDistance;
 
-    for (const inst of this._instances) {
-      for (let i = 0; i < this._placements.length; i++) {
-        const p = this._placements[i];
-        const dx = p.x - px;
-        const dz = p.z - pz;
+    let n = 0;
+    for (const p of this._placements) {
+      const dx = p.x - px;
+      const dz = p.z - pz;
+      if (dx * dx + dz * dz > cullSq) continue;
 
-        if (dx * dx + dz * dz > cullSq) {
-          inst.setMatrixAt(i, this._zeroMatrix);
-        } else {
-          this._dummy.position.set(p.x, p.y, p.z);
-          this._dummy.rotation.set(0, p.rotY, 0);
-          this._dummy.scale.setScalar(p.scale);
-          this._dummy.updateMatrix();
-          inst.setMatrixAt(i, this._dummy.matrix);
-        }
-      }
+      this._dummy.position.set(p.x, p.y, p.z);
+      this._dummy.rotation.set(0, p.rotY, 0);
+      this._dummy.scale.setScalar(p.scale);
+      this._dummy.updateMatrix();
+      for (const inst of this._instances) inst.setMatrixAt(n, this._dummy.matrix);
+      n++;
+    }
+
+    for (const inst of this._instances) {
+      inst.count = n;
       inst.instanceMatrix.needsUpdate = true;
     }
   }

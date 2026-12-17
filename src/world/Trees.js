@@ -3,10 +3,10 @@ import { assetManager } from '../assets/AssetManager.js';
 import { makeCheapTree } from './LODHelper.js';
 
 /**
- * TreeSystem — LOD-based instanced trees.
- * LOD0 (near): full CommonTree_1 GLTF mesh (~5.6k tris)
- * LOD1 (mid):  cheap cone + cylinder tree (~30 tris)
- * LOD2 (far):  culled (0 tris)
+ * TreeSystem — LOD-based instanced trees with real instance culling.
+ * LOD0 (near): full CommonTree_1 GLTF mesh
+ * LOD1 (mid):  cheap 3-cone pine tree
+ * Beyond lod1Dist: GPU doesn't draw them at all (inst.count trick)
  */
 export class TreeSystem {
   constructor(game, terrainSystem, options = {}) {
@@ -21,28 +21,23 @@ export class TreeSystem {
     this.collisionRadius = options.collisionRadius ?? 1.0;
     this.collisions = options.collisions ?? null;
 
-    // LOD distances (player → tree)
-    this.lod0Dist = options.lod0Dist ?? 25;   // full detail
-    this.lod1Dist = options.lod1Dist ?? 50;   // cheap tree
-    // beyond lod1Dist → culled
+    this.lod0Dist = options.lod0Dist ?? 20;
+    this.lod1Dist = options.lod1Dist ?? 40;
 
     this.cullInterval = options.cullInterval ?? 0.25;
 
-    this.template = null;         // full tree (LOD0)
+    this.template = null;
     this._placements = [];
-    this._lod0Instances = [];     // InstancedMesh array for LOD0
-    this._lod1Instances = [];     // InstancedMesh array for LOD1
-    this._lod2Instances = [];     // InstancedMesh array for LOD2 (cheap tree)
+    this._lod0Instances = [];
+    this._lod1Instances = [];
     this._cullTimer = 0;
     this._dummy = new THREE.Object3D();
-    this._zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
   }
 
   async load() {
     try {
       const gltf = await assetManager.load(this.modelPath);
       this.template = gltf.scene;
-
       this.template.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
@@ -50,14 +45,13 @@ export class TreeSystem {
           o.material = o.material.clone();
         }
       });
-
       this._generatePlacements();
       this._buildLOD0();
       this._buildLOD1();
       this._registerCollisions();
       this._applyCulling();
     } catch (err) {
-      console.error('[TreeSystem] Failed to load model:', this.modelPath, err);
+      console.error('[TreeSystem] Failed:', this.modelPath, err);
     }
   }
 
@@ -81,9 +75,6 @@ export class TreeSystem {
     this._placements = places;
   }
 
-  /**
-   * Build full-detail InstancedMeshes (one per sub-mesh of the GLTF).
-   */
   _buildLOD0() {
     const meshes = [];
     this.template.updateMatrixWorld(true);
@@ -92,39 +83,30 @@ export class TreeSystem {
 
     for (const mesh of meshes) {
       const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, this._placements.length);
-      inst.castShadow = false;
+      inst.castShadow = true;
       inst.receiveShadow = true;
       inst.frustumCulled = false;
+      inst.count = 0;   // start with 0 — culling fills in
       this.game.scene.add(inst);
       this._lod0Instances.push(inst);
     }
   }
 
-  /**
-   * Build cheap cone+cylinder tree — grouped into ONE combined geometry per instance.
-   * We extract the merged geometry from makeCheapTree for instancing.
-   */
   _buildLOD1() {
     const cheap = makeCheapTree();
     cheap.updateMatrixWorld(true);
-    // Collect geometries and materials — just 2 meshes (trunk + canopy)
     const parts = [];
     cheap.traverse((o) => { if (o.isMesh) parts.push(o); });
-
     if (parts.length === 0) return;
 
     for (const part of parts) {
-      const inst = new THREE.InstancedMesh(part.geometry, part.material, this._placements.length);
-      inst.castShadow = true;
-      inst.receiveShadow = true;
-      inst.frustumCulled = false;
-      // The part's local transform (position/scale) needs to apply to each instance too —
-      // but for our simple cheap tree, trunk is at y=1.25 and canopy at y=3.5.
-      // We bake that into the instance matrix per-frame by translating.
-      // Simpler: apply part's local matrix to the geometry right now.
       part.geometry = part.geometry.clone();
       part.geometry.applyMatrix4(part.matrixWorld);
-      inst.geometry = part.geometry;
+      const inst = new THREE.InstancedMesh(part.geometry, part.material, this._placements.length);
+      inst.castShadow = false;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      inst.count = 0;
       this.game.scene.add(inst);
       this._lod1Instances.push(inst);
     }
@@ -147,32 +129,37 @@ export class TreeSystem {
     const lod0Sq = this.lod0Dist * this.lod0Dist;
     const lod1Sq = this.lod1Dist * this.lod1Dist;
 
-    for (let i = 0; i < this._placements.length; i++) {
-      const p = this._placements[i];
+    let n0 = 0;
+    let n1 = 0;
+
+    for (const p of this._placements) {
       const dx = p.x - px;
       const dz = p.z - pz;
       const distSq = dx * dx + dz * dz;
+      if (distSq > lod1Sq) continue;
 
-      // Decide which LOD this tree should use
-      let showLod0 = distSq <= lod0Sq;
-      let showLod1 = distSq > lod0Sq && distSq <= lod1Sq;
-
-      // Compute matrices once, apply to the correct set
       this._dummy.position.set(p.x, p.y, p.z);
       this._dummy.rotation.set(0, p.rotY, 0);
       this._dummy.scale.setScalar(p.scale);
       this._dummy.updateMatrix();
 
-      for (const inst of this._lod0Instances) {
-        inst.setMatrixAt(i, showLod0 ? this._dummy.matrix : this._zeroMatrix);
-      }
-      for (const inst of this._lod1Instances) {
-        inst.setMatrixAt(i, showLod1 ? this._dummy.matrix : this._zeroMatrix);
+      if (distSq <= lod0Sq) {
+        for (const inst of this._lod0Instances) inst.setMatrixAt(n0, this._dummy.matrix);
+        n0++;
+      } else {
+        for (const inst of this._lod1Instances) inst.setMatrixAt(n1, this._dummy.matrix);
+        n1++;
       }
     }
 
-    for (const inst of this._lod0Instances) inst.instanceMatrix.needsUpdate = true;
-    for (const inst of this._lod1Instances) inst.instanceMatrix.needsUpdate = true;
+    for (const inst of this._lod0Instances) {
+      inst.count = n0;
+      inst.instanceMatrix.needsUpdate = true;
+    }
+    for (const inst of this._lod1Instances) {
+      inst.count = n1;
+      inst.instanceMatrix.needsUpdate = true;
+    }
   }
 
   update(delta, _elapsed) {

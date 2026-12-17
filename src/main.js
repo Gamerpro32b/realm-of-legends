@@ -37,21 +37,18 @@ game.addSystem(terrainSystem);
 
 const collisionsSystem = new CollisionsSystem();
 
-// Trees — tighter LOD distances
 const treeSystem = new TreeSystem(game, terrainSystem, {
   count: 40,
   areaSize: 180,
   minSpacing: 8,
   collisionRadius: 1.0,
   collisions: collisionsSystem,
-  lod0Dist: 20,   // full tree within 20 units
-  lod1Dist: 40,   // cheap tree 20–40 units
-  // beyond 40 → culled
+  lod0Dist: 20,
+  lod1Dist: 40,
 });
 game.addSystem(treeSystem);
 treeSystem.load();
 
-// Rocks — tighter culling
 const rockSystem = new RockSystem(game, terrainSystem, {
   count: 60,
   areaSize: 180,
@@ -63,7 +60,6 @@ const rockSystem = new RockSystem(game, terrainSystem, {
 game.addSystem(rockSystem);
 rockSystem.load();
 
-// Grass — 200 clumps, tighter culling
 const grassSystem = new GrassSystem(game, terrainSystem, {
   count: 200,
   areaSize: 180,
@@ -127,6 +123,7 @@ const fpsData = {
 
 let cachedCount = -1;
 let cacheCheckTimer = 0;
+let domUpdateTimer = 0;   // throttle DOM writes to 2× per second
 
 const debugSystem = {
   update(delta) {
@@ -142,11 +139,18 @@ const debugSystem = {
       fpsData.frames = 0;
       fpsData.lastTime = now;
     }
+
     cacheCheckTimer += delta;
     if (cacheCheckTimer >= 2) {
       cacheCheckTimer = 0;
       assetManager.listCache().then((list) => { cachedCount = list.length; });
     }
+
+    // === OPTIMIZATION: only rewrite DOM 2× per second ===
+    domUpdateTimer += delta;
+    if (domUpdateTimer < 0.5) return;
+    domUpdateTimer = 0;
+
     const h = timeSystem.getHour();
     const hh = Math.floor(h);
     const mm = Math.floor((h - hh) * 60);
