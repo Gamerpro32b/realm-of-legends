@@ -3,9 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 /**
  * PlayerSystem — camera-relative movement with simple circle collisions.
- * - Joystick direction is relative to camera facing.
- * - Player smoothly rotates to face the direction of motion.
- * - Collisions push the player out of tree/rock circles.
+ * Scales the optimized player model up to human size (was 0.02m → 1.7m).
  */
 export class PlayerSystem {
   constructor(game, terrainSystem, cameraSystem, collisionsSystem, options = {}) {
@@ -44,6 +42,10 @@ export class PlayerSystem {
     try {
       const gltf = await this.loader.loadAsync(this.modelPath);
       this.model = gltf.scene;
+
+      // === FIX: model is ~100x too small after optimization ===
+      // Scale it up to human size (was bbox 0.02m; needs to be ~1.7m)
+      this.model.scale.setScalar(100);
 
       this.model.traverse((o) => {
         if (o.isMesh) {
@@ -108,7 +110,6 @@ export class PlayerSystem {
     const mag = Math.hypot(x, y);
     const isMoving = mag > 0.1;
 
-    // Start from current position; we'll update x/z below
     let newX = this.position.x;
     let newZ = this.position.z;
 
@@ -127,14 +128,12 @@ export class PlayerSystem {
       if (moveDir.lengthSq() > 0.0001) {
         moveDir.normalize();
 
-        // Rotate player to face movement direction
         const targetAngle = Math.atan2(moveDir.x, moveDir.z);
         let diff = targetAngle - this.rotationY;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.rotationY += diff * Math.min(1, this.turnSpeed * delta);
 
-        // Speed based on joystick push + run toggle
         let speed;
         if (mag < 0.5) speed = this.walkSpeed;
         else if (this.input.run) speed = this.sprintSpeed;
@@ -146,7 +145,6 @@ export class PlayerSystem {
       }
     }
 
-    // --- Apply collisions ---
     if (this.collisions) {
       const resolved = this.collisions.resolve(
         this.position.x, this.position.z,
@@ -160,17 +158,14 @@ export class PlayerSystem {
     this.position.x = newX;
     this.position.z = newZ;
 
-    // Terrain snap
     this.position.y = this.terrain.heightAt(this.position.x, this.position.z);
 
-    // Animation
     if (this.mixer) {
       const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
       const animName = this._chooseLocomotionAnimation(ratio);
       if (animName) this._playAnimation(animName);
     }
 
-    // Apply transform to model
     if (this.model) {
       this.model.position.copy(this.position);
       this.model.rotation.y = this.rotationY;
