@@ -9,7 +9,7 @@ export class RockSystem {
     this.count      = options.count      ?? 60;
     this.areaSize   = options.areaSize   ?? 180;
     this.minSpacing = options.minSpacing ?? 4;
-    this.modelPath  = options.modelPath  ?? '/models/Rock_Medium_1.gltf';
+    this.modelPath  = options.modelPath  ?? '/models/Rock_Medium_1_opt.glb';
 
     this.collisionRadius = options.collisionRadius ?? 0.8;
     this.collisions = options.collisions ?? null;

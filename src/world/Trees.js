@@ -16,7 +16,7 @@ export class TreeSystem {
     this.count      = options.count      ?? 40;
     this.areaSize   = options.areaSize   ?? 180;
     this.minSpacing = options.minSpacing ?? 8;
-    this.modelPath  = options.modelPath  ?? '/models/CommonTree_1.gltf';
+    this.modelPath  = options.modelPath  ?? '/models/CommonTree_1_opt.glb';
 
     this.collisionRadius = options.collisionRadius ?? 1.0;
     this.collisions = options.collisions ?? null;

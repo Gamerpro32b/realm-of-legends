@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 
+/**
+ * GrassSystem — scatters grass with real per-instance culling.
+ * Uses optimized meshopt-compressed GLB files.
+ */
 export class GrassSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
@@ -27,11 +31,12 @@ export class GrassSystem {
   async load() {
     try {
       const [tallGltf, shortGltf] = await Promise.all([
-        assetManager.load('/models/Grass_Common_Tall.gltf'),
-        assetManager.load('/models/Grass_Common_Short.gltf'),
+        assetManager.load('/models/Grass_Common_Tall_opt.glb'),
+        assetManager.load('/models/Grass_Common_Short_opt.glb'),
       ]);
       this.tallTemplate = tallGltf.scene;
       this.shortTemplate = shortGltf.scene;
+
       [this.tallTemplate, this.shortTemplate].forEach((tpl) => {
         tpl.traverse((o) => {
           if (o.isMesh) {
@@ -41,6 +46,7 @@ export class GrassSystem {
           }
         });
       });
+
       this._generatePlacements();
       this._buildInstances(this.tallTemplate, 'tall');
       this._buildInstances(this.shortTemplate, 'short');
