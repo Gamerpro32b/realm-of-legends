@@ -56,8 +56,8 @@ const treeSystem = new TreeSystem(game, terrainSystem, {
   collisionRadius: 1.0,
   collisions: collisionsSystem,
 });
-game.addSystem(treeSystem);
-treeSystem.load();
+//game.addSystem(treeSystem);
+//treeSystem.load();
 
 // --- Rocks ---
 const rockSystem = new RockSystem(game, terrainSystem, {
