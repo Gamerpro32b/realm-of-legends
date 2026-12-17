@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 /**
  * PlayerSystem — camera-relative movement with simple circle collisions.
- * Scales the optimized player model up to human size (was 0.02m → 1.7m).
+ * Loads a meshopt-compressed GLB (decoder required).
  */
 export class PlayerSystem {
   constructor(game, terrainSystem, cameraSystem, collisionsSystem, options = {}) {
@@ -18,21 +19,27 @@ export class PlayerSystem {
     this.jogSpeed    = options.jogSpeed    ?? 5;
     this.sprintSpeed = options.sprintSpeed ?? 8;
     this.turnSpeed   = options.turnSpeed   ?? 10;
-
     this.playerRadius = options.playerRadius ?? 0.5;
 
     this.loader = new GLTFLoader();
+    this.loader.setMeshoptDecoder(MeshoptDecoder);   // ← THE FIX
+
     this.model = null;
     this.mixer = null;
     this.animations = [];
     this.actions = {};
+    this.anim = { idle: null, walk: null, jog: null, sprint: null };
     this.currentAction = null;
     this.currentActionName = '';
 
     this.position = new THREE.Vector3(0, 0, 0);
     this.rotationY = 0;
-
     this.input = { x: 0, y: 0, run: false };
+
+    // Reusable vectors — no per-frame allocations
+    this._forward = new THREE.Vector3();
+    this._right = new THREE.Vector3();
+    this._moveDir = new THREE.Vector3();
 
     this._placeholder = null;
     this._loadModel();
@@ -42,18 +49,15 @@ export class PlayerSystem {
     try {
       const gltf = await this.loader.loadAsync(this.modelPath);
       this.model = gltf.scene;
-
-      // === FIX: model is ~100x too small after optimization ===
-      // Scale it up to human size (was bbox 0.02m; needs to be ~1.7m)
-
       this.model.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
           o.receiveShadow = true;
+          o.frustumCulled = false;   // skinned meshes can vanish if culling errs
         }
       });
-
       this.game.scene.add(this.model);
+      console.log('[PlayerSystem] Model loaded:', this.modelPath);
 
       if (gltf.animations && gltf.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(this.model);
@@ -61,21 +65,25 @@ export class PlayerSystem {
         this.animations.forEach((clip) => {
           this.actions[clip.name] = this.mixer.clipAction(clip);
         });
-        console.log('[PlayerSystem] Animations:', this.animations.map(a => a.name));
+        console.log('[PlayerSystem] Animations:', this.animations.map((a) => a.name));
 
-        const idle = this._findAnimation('idle');
-        if (idle) this._playAnimation(idle);
-        else if (this.animations[0]) this._playAnimation(this.animations[0].name);
+        // Cache animation names once — no _findAnimation() per frame
+        this.anim.idle   = this._findAnimation('idle')   || this.animations[0].name;
+        this.anim.walk   = this._findAnimation('walk');
+        this.anim.jog    = this._findAnimation('jog');
+        this.anim.sprint = this._findAnimation('sprint') || this._findAnimation('run');
+
+        this._playAnimation(this.anim.idle);
       }
     } catch (err) {
-      console.error('[PlayerSystem] Failed to load model:', err);
+      console.error('[PlayerSystem] Failed to load model:', this.modelPath, err);
       this._createPlaceholder();
     }
   }
 
   _findAnimation(keyword) {
     const lower = keyword.toLowerCase();
-    const found = this.animations.find(a => a.name.toLowerCase().includes(lower));
+    const found = this.animations.find((a) => a.name.toLowerCase().includes(lower));
     return found ? found.name : null;
   }
 
@@ -83,24 +91,24 @@ export class PlayerSystem {
     const geo = new THREE.CapsuleGeometry(0.5, 1.5, 8, 16);
     const mat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b });
     this._placeholder = new THREE.Mesh(geo, mat);
-    this._placeholder.position.y = 1.5;
     this._placeholder.castShadow = true;
     this.game.scene.add(this._placeholder);
   }
 
   _playAnimation(name) {
-    if (!this.actions[name] || this.currentActionName === name) return;
+    if (!name || !this.actions[name] || this.currentActionName === name) return;
     if (this.currentAction) this.currentAction.fadeOut(0.15);
     this.actions[name].reset().fadeIn(0.15).play();
     this.currentAction = this.actions[name];
     this.currentActionName = name;
   }
 
-  _chooseLocomotionAnimation(speedRatio) {
-    if (speedRatio < 0.1) return this._findAnimation('idle');
-    if (speedRatio < 0.45) return this._findAnimation('walk');
-    if (speedRatio < 0.8) return this._findAnimation('jog');
-    return this._findAnimation('sprint') || this._findAnimation('run') || this._findAnimation('jog');
+  _chooseLocomotionAnimation(ratio) {
+    const a = this.anim;
+    if (ratio < 0.1) return a.idle;
+    if (ratio < 0.45) return a.walk || a.jog || a.idle;
+    if (ratio < 0.8) return a.jog || a.walk || a.idle;
+    return a.sprint || a.jog || a.walk || a.idle;
   }
 
   update(delta) {
@@ -117,17 +125,17 @@ export class PlayerSystem {
       const ny = y / Math.max(mag, 1);
 
       const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
-      const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-      const right   = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      this._forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+      this._right.set(Math.cos(yaw), 0, -Math.sin(yaw));
 
-      const moveDir = new THREE.Vector3();
-      moveDir.addScaledVector(forward, ny);
-      moveDir.addScaledVector(right, nx);
+      this._moveDir.set(0, 0, 0);
+      this._moveDir.addScaledVector(this._forward, ny);
+      this._moveDir.addScaledVector(this._right, nx);
 
-      if (moveDir.lengthSq() > 0.0001) {
-        moveDir.normalize();
+      if (this._moveDir.lengthSq() > 0.0001) {
+        this._moveDir.normalize();
 
-        const targetAngle = Math.atan2(moveDir.x, moveDir.z);
+        const targetAngle = Math.atan2(this._moveDir.x, this._moveDir.z);
         let diff = targetAngle - this.rotationY;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -139,8 +147,8 @@ export class PlayerSystem {
         else speed = this.jogSpeed;
         speed *= Math.min(1, mag);
 
-        newX += moveDir.x * speed * delta;
-        newZ += moveDir.z * speed * delta;
+        newX += this._moveDir.x * speed * delta;
+        newZ += this._moveDir.z * speed * delta;
       }
     }
 
@@ -156,20 +164,18 @@ export class PlayerSystem {
 
     this.position.x = newX;
     this.position.z = newZ;
-
-    this.position.y = this.terrain.heightAt(this.position.x, this.position.z);
+    this.position.y = this.terrain.heightAt(newX, newZ);
 
     if (this.mixer) {
       const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
-      const animName = this._chooseLocomotionAnimation(ratio);
-      if (animName) this._playAnimation(animName);
+      this._playAnimation(this._chooseLocomotionAnimation(ratio));
     }
 
     if (this.model) {
       this.model.position.copy(this.position);
       this.model.rotation.y = this.rotationY;
     } else if (this._placeholder) {
-      this._placeholder.position.copy(this.position);
+      this._placeholder.position.set(this.position.x, this.position.y + 1.25, this.position.z);
     }
 
     if (this.mixer) this.mixer.update(delta);
