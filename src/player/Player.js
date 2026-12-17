@@ -45,7 +45,6 @@ export class PlayerSystem {
 
       // === FIX: model is ~100x too small after optimization ===
       // Scale it up to human size (was bbox 0.02m; needs to be ~1.7m)
-      this.model.scale.setScalar(100);
 
       this.model.traverse((o) => {
         if (o.isMesh) {
