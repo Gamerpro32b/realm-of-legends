@@ -3,7 +3,8 @@ import { assetManager } from '../assets/AssetManager.js';
 
 /**
  * TreeSystem — scatters acacia trees with per-instance distance culling.
- * Uses AssetManager for GLB loading + IndexedDB caching.
+ * Uses AssetManager for GLTF loading + IndexedDB caching.
+ * Uses CommonTree_1 (5618 tris) — 3.5× lighter than TwistedTree_1.
  */
 export class TreeSystem {
   constructor(game, terrainSystem, options = {}) {
@@ -13,7 +14,7 @@ export class TreeSystem {
     this.count      = options.count      ?? 40;
     this.areaSize   = options.areaSize   ?? 180;
     this.minSpacing = options.minSpacing ?? 8;
-    this.modelPath  = options.modelPath  ?? '/models/TwistedTree_1.gltf';
+    this.modelPath  = options.modelPath  ?? '/models/CommonTree_1.gltf';
 
     this.collisionRadius = options.collisionRadius ?? 1.0;
     this.collisions = options.collisions ?? null;
