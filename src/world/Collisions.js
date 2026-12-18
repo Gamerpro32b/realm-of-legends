@@ -1,73 +1,136 @@
 /**
- * CollisionsSystem — simple circle-based collisions.
- * Each obstacle (tree, rock) has a circle radius. When the player tries to
- * move inside a circle, they get pushed out to the circle edge.
- *
- * This is fast on mobile and doesn't need a physics engine.
- * Later (Phase F) it can be replaced with Rapier when we need real physics.
+ * CollisionsSystem — circles + rotated box walls, with a spatial grid.
+ *  - addObstacle(x, z, r)            tree / rock / pole
+ *  - addBox(x, z, halfW, halfD, rot) solid wall (door = gap between boxes)
+ *  - addZone(id, ...)                "inside a building" area (roof fade, shop UI)
+ * The grid means each move only checks nearby colliders, not all of them.
  */
 export class CollisionsSystem {
-  constructor() {
-    // List of obstacles: { x, z, radius }
+  constructor(cellSize = 8) {
+    this.cellSize = cellSize;
     this.obstacles = [];
+    this.zones = [];
+    this._grid = new Map();
   }
 
-  /**
-   * Register an obstacle at world position (x, z) with the given radius.
-   * Call this after Trees.js and Rocks.js have generated their placements.
-   */
-  addObstacle(x, z, radius) {
-    this.obstacles.push({ x, z, radius });
+  _key(cx, cz) {
+    return (cx + 1000) * 4000 + (cz + 1000);
   }
 
-  /**
-   * Clear all obstacles (useful when regenerating the world).
-   */
+  _insert(o, x, z, extent) {
+    const cs = this.cellSize;
+    const x0 = Math.floor((x - extent) / cs), x1 = Math.floor((x + extent) / cs);
+    const z0 = Math.floor((z - extent) / cs), z1 = Math.floor((z + extent) / cs);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = this._key(cx, cz);
+        let cell = this._grid.get(k);
+        if (!cell) { cell = []; this._grid.set(k, cell); }
+        cell.push(o);
+      }
+    }
+  }
+
+  addObstacle(x, z, radius, group = null) {
+    const o = { type: 0, x, z, radius, group };
+    this.obstacles.push(o);
+    this._insert(o, x, z, radius);
+  }
+
+  addBox(x, z, halfW, halfD, rotY = 0, group = null) {
+    const o = {
+      type: 1, x, z, hw: halfW, hd: halfD,
+      cos: Math.cos(rotY), sin: Math.sin(rotY), group,
+    };
+    this.obstacles.push(o);
+    this._insert(o, x, z, Math.hypot(halfW, halfD));
+  }
+
+  addZone(id, x, z, halfW, halfD, rotY = 0) {
+    this.zones.push({ id, x, z, hw: halfW, hd: halfD, cos: Math.cos(rotY), sin: Math.sin(rotY) });
+  }
+
+  /** Returns the id of the zone containing (x, z), or null. */
+  zoneAt(x, z) {
+    for (const zn of this.zones) {
+      const dx = x - zn.x, dz = z - zn.z;
+      const lx = dx * zn.cos - dz * zn.sin;
+      const lz = dx * zn.sin + dz * zn.cos;
+      if (Math.abs(lx) <= zn.hw && Math.abs(lz) <= zn.hd) return zn.id;
+    }
+    return null;
+  }
+
+  removeGroup(group) {
+    this.obstacles = this.obstacles.filter((o) => o.group !== group);
+    this._grid.clear();
+    for (const o of this.obstacles) {
+      const e = o.type === 0 ? o.radius : Math.hypot(o.hw, o.hd);
+      this._insert(o, o.x, o.z, e);
+    }
+  }
+
   clear() {
     this.obstacles.length = 0;
+    this.zones.length = 0;
+    this._grid.clear();
   }
 
-  /**
-   * Try to move a point from (fromX, fromZ) to (toX, toZ), respecting all obstacles.
-   * Returns { x, z } — the safe final position.
-   *
-   * Algorithm: if the destination is inside an obstacle, push it out to the
-   * circle edge. Re-check after pushing (a push can move us into another obstacle).
-   */
-  resolve(fromX, fromZ, toX, toZ, playerRadius = 0.5) {
-    let x = toX;
-    let z = toZ;
+  /** Safe final position when moving to (toX, toZ). */
+  resolve(fromX, fromZ, toX, toZ, pr = 0.5) {
+    let x = toX, z = toZ;
+    const cs = this.cellSize;
 
-    // Multiple passes in case one push causes a second collision
     for (let pass = 0; pass < 3; pass++) {
-      let hitAnything = false;
+      let hit = false;
+      const x0 = Math.floor((x - pr) / cs), x1 = Math.floor((x + pr) / cs);
+      const z0 = Math.floor((z - pr) / cs), z1 = Math.floor((z + pr) / cs);
 
-      for (const o of this.obstacles) {
-        const dx = x - o.x;
-        const dz = z - o.z;
-        const distSq = dx * dx + dz * dz;
-        const minDist = o.radius + playerRadius;
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const cell = this._grid.get(this._key(cx, cz));
+          if (!cell) continue;
 
-        if (distSq < minDist * minDist) {
-          // Player is inside the circle — push out to the nearest edge
-          let dist = Math.sqrt(distSq);
-          if (dist < 0.0001) {
-            // Exactly at the center — pick an arbitrary direction
-            x = o.x + minDist;
-            z = o.z;
-          } else {
-            const nx = dx / dist;
-            const nz = dz / dist;
-            x = o.x + nx * minDist;
-            z = o.z + nz * minDist;
+          for (const o of cell) {
+            if (o.type === 0) {
+              const dx = x - o.x, dz = z - o.z;
+              const min = o.radius + pr;
+              const d2 = dx * dx + dz * dz;
+              if (d2 >= min * min) continue;
+              const d = Math.sqrt(d2);
+              if (d < 0.0001) { x = o.x + min; z = o.z; }
+              else { x = o.x + (dx / d) * min; z = o.z + (dz / d) * min; }
+              hit = true;
+            } else {
+              const dx = x - o.x, dz = z - o.z;
+              let lx = dx * o.cos - dz * o.sin;
+              let lz = dx * o.sin + dz * o.cos;
+              const clx = Math.max(-o.hw, Math.min(o.hw, lx));
+              const clz = Math.max(-o.hd, Math.min(o.hd, lz));
+              const ex = lx - clx, ez = lz - clz;
+              const d2 = ex * ex + ez * ez;
+              if (d2 >= pr * pr) continue;
+
+              if (d2 > 1e-8) {
+                const d = Math.sqrt(d2);
+                lx = clx + (ex / d) * pr;
+                lz = clz + (ez / d) * pr;
+              } else {
+                if (o.hw - Math.abs(lx) < o.hd - Math.abs(lz)) {
+                  lx = (lx >= 0 ? 1 : -1) * (o.hw + pr);
+                } else {
+                  lz = (lz >= 0 ? 1 : -1) * (o.hd + pr);
+                }
+              }
+              x = o.x + lx * o.cos + lz * o.sin;
+              z = o.z - lx * o.sin + lz * o.cos;
+              hit = true;
+            }
           }
-          hitAnything = true;
         }
       }
-
-      if (!hitAnything) break;
+      if (!hit) break;
     }
-
     return { x, z };
   }
 }

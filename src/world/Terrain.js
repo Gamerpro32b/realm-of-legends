@@ -2,10 +2,15 @@ import * as THREE from 'three';
 import { ZONES } from '../config/zonesConfig.js';
 
 /**
- * TerrainSystem — procedural 200x200 terrain with PBR grass + laterite blend.
- * Uses public/assets/zones/starting_village/terrain/grass/*.webp
- * (color + normal + roughness maps — 1K → 512px WebP, ~230 KB total).
- * Flattened village core (radius 40m), rolling hills outside.
+ * TerrainSystem — 200x200 procedural terrain.
+ * Single shader material blends grass + paving (roads, branches, plaza)
+ * with noisy edges and a wide dark mossy border.
+ * - Material color = 0xffffff (no tinting)
+ * - SRGBColorSpace on color textures only
+ * - pathMask computed ONCE in map_fragment, reused in roughness
+ * - Single paving sample
+ * - No custom normal blending
+ * - Old, wet, mossy cobblestone look
  */
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -18,20 +23,11 @@ export class TerrainSystem {
     this.centerZ = options.centerZ ?? 0;
 
     this.currentZoneConfig = ZONES.starting_village.terrain;
-    this._lowColor = new THREE.Color(this.currentZoneConfig.lowColor);
-    this._midColor = new THREE.Color(this.currentZoneConfig.midColor);
-    this._highColor = new THREE.Color(this.currentZoneConfig.highColor);
-    this._tempColor = new THREE.Color();
-
     this.villageRadius = 40;
     this.villageFlatY  = 2.5;
 
     this._loaded = false;
-    this._tex = null;
-
-    this.mesh = null;
     this._build();
-    this._loadPBRTextures();
   }
 
   _build() {
@@ -40,64 +36,187 @@ export class TerrainSystem {
 
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      const localX = pos.getX(i);
-      const localZ = pos.getZ(i);
-      const worldX = localX + this.centerX;
-      const worldZ = localZ + this.centerZ;
-      pos.setY(i, this._noiseHeight(worldX, worldZ));
+      pos.setY(i, this._noiseHeight(pos.getX(i) + this.centerX, pos.getZ(i) + this.centerZ));
     }
 
     geo.computeVertexNormals();
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
 
+    // White — do not tint textures
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x8a5430,
-      roughness: 0.95,
+      color: 0xffffff,
+      roughness: 1.0,
       metalness: 0.0,
     });
+
+    this._uniforms = {
+      uGrassColor:  { value: null },
+      uGrassRough:  { value: null },
+      uPavingColor: { value: null },
+      uPavingRough: { value: null },
+      uHasTextures: { value: 0.0 },
+    };
+
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this._uniforms);
+
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>',
+          `#include <common>
+           varying vec3 vWorldPos;
+          `)
+        .replace('#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          `);
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>',
+          `#include <common>
+           varying vec3 vWorldPos;
+           uniform sampler2D uGrassColor;
+           uniform sampler2D uGrassRough;
+           uniform sampler2D uPavingColor;
+           uniform sampler2D uPavingRough;
+           uniform float uHasTextures;
+
+           // Fragments reused between stages
+           float gMask = 0.0;
+           vec2 gUvG = vec2(0.0);
+           vec2 gUvP = vec2(0.0);
+
+           float hash21(vec2 p) {
+             p = fract(p * vec2(123.34, 456.21));
+             p += dot(p, p + 45.32);
+             return fract(p.x * p.y);
+           }
+           float vnoise(vec2 p) {
+             vec2 i = floor(p);
+             vec2 f = fract(p);
+             float a = hash21(i);
+             float b = hash21(i + vec2(1.0, 0.0));
+             float c = hash21(i + vec2(0.0, 1.0));
+             float d = hash21(i + vec2(1.0, 1.0));
+             vec2 u = f*f*(3.0-2.0*f);
+             return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+           }
+
+           float distToSegment(vec2 p, vec2 a, vec2 b) {
+             vec2 pa = p - a, ba = b - a;
+             float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+             return length(pa - ba * h);
+           }
+
+           // 1 = paving, 0 = grass
+           float pathMask(vec2 p) {
+             float m = 0.0;
+
+             // Main N-S road (slightly wider so borders are organic)
+             m = max(m, 1.0 - smoothstep(1.7, 2.6, abs(p.x)));
+
+             // Central plaza
+             m = max(m, 1.0 - smoothstep(10.5, 13.5, length(p)));
+
+             // Branch paths
+             float d = 1e9;
+             d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2(-58.0, -48.0)));
+             d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2( 56.0, -50.0)));
+             d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2(-64.0,   4.0)));
+             d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2( 64.0,   8.0)));
+             d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2(-44.0,  60.0)));
+             d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2( 46.0,  60.0)));
+             m = max(m, 1.0 - smoothstep(0.9, 1.7, d));
+
+             // Fray edges with noise
+             float n = vnoise(p * 0.35) * 0.6 + vnoise(p * 1.2) * 0.4;
+             return clamp(m + (n - 0.5) * 0.4, 0.0, 1.0);
+           }
+          `)
+        .replace('#include <map_fragment>',
+          `
+           vec2 wuv = vWorldPos.xz;
+           if (uHasTextures > 0.5) {
+             gUvG = wuv * 0.08;
+             gUvP = wuv * 0.14;
+             gMask = pathMask(wuv);
+
+             vec3 grassCol  = texture2D(uGrassColor, gUvG).rgb;
+             vec3 pavingCol = texture2D(uPavingColor, gUvP).rgb;
+
+             // Old, wet, darker cobblestone with light/dark patches
+             pavingCol *= mix(0.55, 0.90, vnoise(wuv * 0.06));
+             pavingCol *= vec3(0.88, 0.84, 0.76);
+
+             // Wide dark mossy border (transition band)
+             float border = smoothstep(0.02, 0.30, gMask) * (1.0 - smoothstep(0.50, 0.95, gMask));
+             vec3 moss = vec3(0.08, 0.11, 0.04);
+
+             vec3 base = mix(grassCol, pavingCol, gMask);
+             base = mix(base, moss, border * 0.78);
+
+             // Grass pushing into the gaps
+             float grassGap = border * smoothstep(0.50, 0.85, vnoise(wuv * 1.8));
+             base = mix(base, grassCol * 0.7, grassGap * 0.6);
+
+             diffuseColor.rgb *= base;
+           } else {
+             diffuseColor.rgb *= vec3(0.55, 0.45, 0.32);
+           }
+          `)
+        .replace('#include <roughnessmap_fragment>',
+          `
+           float roughnessFactor = roughness;
+           if (uHasTextures > 0.5) {
+             float gR = texture2D(uGrassRough, gUvG).g;
+             float pR = texture2D(uPavingRough, gUvP).g;
+             roughnessFactor *= mix(gR, pR, gMask);
+           }
+          `);
+    };
+    mat.needsUpdate = true;
 
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.position.set(this.centerX, 0, this.centerZ);
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = false;
     this.game.scene.add(this.mesh);
+
+    this._loadTextures();
   }
 
-  _loadPBRTextures() {
+  _loadTextures() {
     const loader = new THREE.TextureLoader();
-    const base = '/assets/zones/starting_village/terrain/grass/';
+    const gBase = '/assets/zones/starting_village/terrain/grass/';
+    const pBase = '/assets/zones/starting_village/terrain/paving/';
+    const load = (url) => new Promise((res) => loader.load(url, res, undefined, () => res(null)));
 
     Promise.all([
-      new Promise((res) => loader.load(base + 'color.webp', res, undefined, res)),
-      new Promise((res) => loader.load(base + 'normal.webp', res, undefined, res)),
-      new Promise((res) => loader.load(base + 'rough.webp', res, undefined, res)),
-    ]).then(([color, normal, rough]) => {
-      if (!color) return;
-
-      const applyRepeat = (t) => {
-        if (!t) return;
+      load(gBase + 'color.webp'),
+      load(gBase + 'rough.webp'),
+      load(pBase + 'color.webp'),
+      load(pBase + 'rough.webp'),
+    ]).then(([gc, gr, pc, pr]) => {
+      if (!gc || !gr || !pc || !pr) {
+        console.warn('[TerrainSystem] A terrain texture failed to load');
+        return;
+      }
+      const setup = (t, srgb) => {
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.repeat.set(20, 20);
         t.anisotropy = 4;
+        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
         t.needsUpdate = true;
       };
-      applyRepeat(color);
-      applyRepeat(normal);
-      applyRepeat(rough);
+      setup(gc, true);  setup(gr, false);
+      setup(pc, true);  setup(pr, false);
 
-      const mat = this.mesh.material;
-      mat.map = color;
-      mat.normalMap = normal;
-      mat.roughnessMap = rough;
-      mat.color.setHex(0xffffff);
-      mat.normalScale = new THREE.Vector2(0.5, 0.5);
-      mat.needsUpdate = true;
-
+      this._uniforms.uGrassColor.value = gc;
+      this._uniforms.uGrassRough.value = gr;
+      this._uniforms.uPavingColor.value = pc;
+      this._uniforms.uPavingRough.value = pr;
+      this._uniforms.uHasTextures.value = 1.0;
       this._loaded = true;
-      console.log('[TerrainSystem] Grass PBR loaded');
-    }).catch((err) => {
-      console.warn('[TerrainSystem] Grass PBR load failed, using flat color:', err);
+      console.log('[TerrainSystem] Blended grass + paving loaded');
     });
   }
 
@@ -128,9 +247,6 @@ export class TerrainSystem {
 
   setZoneTerrain(zoneConfig) {
     this.currentZoneConfig = zoneConfig;
-    this._lowColor.set(zoneConfig.lowColor);
-    this._midColor.set(zoneConfig.midColor);
-    this._highColor.set(zoneConfig.highColor);
     this.maxHeight = zoneConfig.maxHeight;
   }
 
@@ -140,13 +256,8 @@ export class TerrainSystem {
 
     const geo = this.mesh.geometry;
     const pos = geo.attributes.position;
-
     for (let i = 0; i < pos.count; i++) {
-      const localX = pos.getX(i);
-      const localZ = pos.getZ(i);
-      const worldX = localX + cx;
-      const worldZ = localZ + cz;
-      pos.setY(i, this._noiseHeight(worldX, worldZ));
+      pos.setY(i, this._noiseHeight(pos.getX(i) + cx, pos.getZ(i) + cz));
     }
 
     pos.needsUpdate = true;
