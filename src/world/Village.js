@@ -360,7 +360,6 @@ export class VillageSystem {
   }
 
   update(_delta, elapsed) {
-    if (this.buildings) this.buildings.update(_delta);l
     for (const f of this._fires) {
       const flicker = 1.0 + Math.sin(elapsed * 9.0) * 0.15 + Math.sin(elapsed * 17.0) * 0.08;
       f.light.intensity = (f.embers ? 1.4 : 1.0) * flicker;
