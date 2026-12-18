@@ -5,11 +5,10 @@ import { assetManager } from '../assets/AssetManager.js';
 
 /**
  * VillageSystem — Starting Village RPG service & quest settlement.
- * FIX:
- *  - Main N-S road is a continuous terrain-following stone ribbon (no grey tiles)
- *  - Central square: circular stone plaza (warm reddish cobble)
- *  - Branch paths: dirt-coloured (blend with laterite earth, not blue-grey blocks)
- *  - All merged into ~7 draw calls + 1 InstancedMesh
+ * PBR textures:
+ *  - Stone road: Paving Stones 049 (color + normal + rough)
+ *  - Mud walls:  Plaster 001 (color only — cheaper on buildings)
+ * All geometry merged to ~7 draw calls + 1 InstancedMesh for huts.
  */
 export class VillageSystem {
   constructor(game, terrainSystem, collisionsSystem, zoneConfig) {
@@ -24,7 +23,6 @@ export class VillageSystem {
     this._texMud = VillageTextures.mudBrick();
     this._texThatch = VillageTextures.thatch();
     this._texDirt = VillageTextures.dirt();
-    this._stoneTex = TerrainTextures.stone();
 
     this._matMud = new THREE.MeshStandardMaterial({
       map: this._texMud, color: 0xffe0c0, roughness: 0.9, metalness: 0.0,
@@ -49,24 +47,19 @@ export class VillageSystem {
     this._matGrass = new THREE.MeshStandardMaterial({
       color: 0x4c6b2a, roughness: 0.95, metalness: 0.0,
     });
-    // Warm reddish-cobble tone: tint the stone color map warm
-    this._matStone = new THREE.MeshStandardMaterial({
-      map: this._stoneTex.color,
-      color: 0xc8a07a,
-      roughness: 0.95,
-      metalness: 0.0,
-    });
-    // Dirt path material: lighter laterite
-    this._matPath = new THREE.MeshStandardMaterial({
-      map: this._texDirt,
-      color: 0xd8b088,
-      roughness: 1.0,
-      metalness: 0.0,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-    });
     this._matFire = new THREE.MeshBasicMaterial({ color: 0xff7722 });
+
+    // Stone road material — will get PBR texture asynchronously
+    this._matStone = new THREE.MeshStandardMaterial({
+      color: 0xa07a55,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+    // Dirt path material (fallback; we will use stone texture for all paths now)
+    this._matPath = new THREE.MeshStandardMaterial({
+      map: this._texDirt, color: 0xd8b088, roughness: 1.0, metalness: 0.0,
+      transparent: true, opacity: 0.9, depthWrite: false,
+    });
 
     this._allMud = [];
     this._allThatch = [];
@@ -92,6 +85,10 @@ export class VillageSystem {
 
   async load() {
     if (this._built || !this.zoneConfig) return;
+
+    // Kick off PBR texture loads in parallel (non-blocking)
+    this._loadPavingTextures();
+    this._loadPlasterTextures();
 
     try {
       await this._loadResidentialHuts([
@@ -136,7 +133,48 @@ export class VillageSystem {
     this._allGrass = [];
 
     this._built = true;
-    console.log('[VillageSystem] RPG settlement built (continuous road + square + branches)');
+    console.log('[VillageSystem] RPG settlement built');
+  }
+
+  _loadPavingTextures() {
+    const loader = new THREE.TextureLoader();
+    const base = '/assets/zones/starting_village/terrain/paving/';
+    Promise.all([
+      new Promise((res) => loader.load(base + 'color.webp', res, undefined, res)),
+      new Promise((res) => loader.load(base + 'normal.webp', res, undefined, res)),
+      new Promise((res) => loader.load(base + 'rough.webp', res, undefined, res)),
+    ]).then(([color, normal, rough]) => {
+      if (!color) return;
+      const apply = (t) => {
+        if (!t) return;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.anisotropy = 4;
+        t.needsUpdate = true;
+      };
+      apply(color); apply(normal); apply(rough);
+      this._matStone.map = color;
+      this._matStone.normalMap = normal;
+      this._matStone.roughnessMap = rough;
+      this._matStone.color.setHex(0xffffff);
+      this._matStone.normalScale = new THREE.Vector2(0.7, 0.7);
+      this._matStone.needsUpdate = true;
+      console.log('[VillageSystem] Paving PBR loaded');
+    });
+  }
+
+  _loadPlasterTextures() {
+    const loader = new THREE.TextureLoader();
+    const base = '/assets/zones/starting_village/terrain/plaster/';
+    loader.load(base + 'color.webp', (color) => {
+      if (!color) return;
+      color.wrapS = color.wrapT = THREE.RepeatWrapping;
+      color.anisotropy = 4;
+      color.needsUpdate = true;
+      this._matMud.map = color;
+      this._matMud.color.setHex(0xd8b48a); // warm laterite tint over plaster
+      this._matMud.needsUpdate = true;
+      console.log('[VillageSystem] Plaster PBR loaded');
+    }, undefined, () => {});
   }
 
   _dequantGeo(geo) {
@@ -145,9 +183,7 @@ export class VillageSystem {
     if (pos && pos.normalized) {
       const arr = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
-        arr[i*3+0] = pos.getX(i);
-        arr[i*3+1] = pos.getY(i);
-        arr[i*3+2] = pos.getZ(i);
+        arr[i*3+0] = pos.getX(i); arr[i*3+1] = pos.getY(i); arr[i*3+2] = pos.getZ(i);
       }
       g.setAttribute('position', new THREE.BufferAttribute(arr, 3, false));
     }
@@ -155,9 +191,7 @@ export class VillageSystem {
     if (nrm && nrm.normalized) {
       const arr = new Float32Array(nrm.count * 3);
       for (let i = 0; i < nrm.count; i++) {
-        arr[i*3+0] = nrm.getX(i);
-        arr[i*3+1] = nrm.getY(i);
-        arr[i*3+2] = nrm.getZ(i);
+        arr[i*3+0] = nrm.getX(i); arr[i*3+1] = nrm.getY(i); arr[i*3+2] = nrm.getZ(i);
       }
       g.setAttribute('normal', new THREE.BufferAttribute(arr, 3, false));
     }
@@ -165,8 +199,7 @@ export class VillageSystem {
     if (uv && uv.normalized) {
       const arr = new Float32Array(uv.count * 2);
       for (let i = 0; i < uv.count; i++) {
-        arr[i*2+0] = uv.getX(i);
-        arr[i*2+1] = uv.getY(i);
+        arr[i*2+0] = uv.getX(i); arr[i*2+1] = uv.getY(i);
       }
       g.setAttribute('uv', new THREE.BufferAttribute(arr, 2, false));
     }
@@ -293,52 +326,35 @@ export class VillageSystem {
     this.game.scene.add(mesh);
   }
 
-  // === CONTINUOUS STONE ROAD RIBBON (single plane, terrain-following) ===
   _buildMainStoneRoad() {
     const width = 3.4;
-    const zStart = -90;
-    const zEnd = 90;
+    const zStart = -90, zEnd = 90;
     const steps = 72;
-    const length = zEnd - zStart;
-    const segLen = length / steps;
-
-    // Build ribbon geometry manually: 2 verts per step (left/right of road)
-    const verts = [];
-    const uvs = [];
-    const indices = [];
-
+    const segLen = (zEnd - zStart) / steps;
+    const verts = [], uvs = [], indices = [];
     for (let i = 0; i <= steps; i++) {
       const z = zStart + i * segLen;
       const yL = this.terrain.heightAt(-width / 2, z);
       const yR = this.terrain.heightAt( width / 2, z);
-
       verts.push(-width / 2, yL + 0.06, z);
       verts.push( width / 2, yR + 0.06, z);
-
       uvs.push(0, i * segLen / 2.5);
       uvs.push(width / 2.5, i * segLen / 2.5);
-
       if (i < steps) {
-        const a = i * 2;
-        const b = a + 1;
-        const c = a + 2;
-        const d = a + 3;
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
         indices.push(a, b, c);
         indices.push(b, d, c);
       }
     }
-
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
-
     this._allStone.push({ geo, pos: new THREE.Vector3(0, 0, 0) });
   }
 
-  // === CENTRAL SQUARE: round paved plaza ===
   _buildCentralSquare() {
     const discGeo = new THREE.CircleGeometry(11, 36);
     discGeo.rotateX(-Math.PI / 2);
@@ -350,7 +366,6 @@ export class VillageSystem {
     const y = this.terrain.heightAt(0, 0);
     this._allStone.push({ geo: discGeo, pos: new THREE.Vector3(0, y + 0.07, 0) });
 
-    // Well
     const wx = -4, wz = -3, wy = this.terrain.heightAt(wx, wz);
     this._allStone.push({ geo: new THREE.CylinderGeometry(1.1, 1.2, 0.85, 12, 1, true), pos: new THREE.Vector3(wx, wy + 0.42, wz) });
     const water = new THREE.CircleGeometry(0.95, 12); water.rotateX(-Math.PI / 2);
@@ -360,13 +375,11 @@ export class VillageSystem {
     this._allThatch.push({ geo: new THREE.BoxGeometry(3.0, 0.2, 2.0), pos: new THREE.Vector3(wx, wy + 2.3, wz) });
     if (this.collisions) this.collisions.addObstacle(wx, wz, 1.3);
 
-    // Notice board
     const nx = 6, nz = 4, ny = this.terrain.heightAt(nx, nz);
     this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(nx - 0.8, ny + 0.9, nz) });
     this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(nx + 0.8, ny + 0.9, nz) });
     this._allWood.push({ geo: new THREE.BoxGeometry(1.8, 1.1, 0.1), pos: new THREE.Vector3(nx, ny + 1.35, nz) });
 
-    // Fire pit
     const fy = this.terrain.heightAt(0, 0);
     const ringGeo = new THREE.TorusGeometry(0.85, 0.16, 6, 12);
     ringGeo.rotateX(Math.PI / 2);
@@ -381,7 +394,6 @@ export class VillageSystem {
     this._fires.push({ light: fireLight, embers });
     if (this.collisions) this.collisions.addObstacle(0, 0, 1.2);
 
-    // Benches
     for (const [bx, bz, br] of [[-8, 5, 0.6], [8, -6, -0.6]]) {
       const by = this.terrain.heightAt(bx, bz);
       this._allWood.push({ geo: new THREE.BoxGeometry(2.2, 0.12, 0.5), pos: new THREE.Vector3(bx, by + 0.4, bz), rotY: br });
@@ -390,59 +402,46 @@ export class VillageSystem {
     }
   }
 
-  // === DIRT BRANCH PATHS (blend with laterite, not grey blocks) ===
   _buildBranchPaths() {
+    // Use stone material (not dirt) for branch paths since we now have PBR stone
     const makePath = (x1, z1, x2, z2, width = 1.8) => {
       const dx = x2 - x1, dz = z2 - z1;
       const len = Math.hypot(dx, dz);
       const steps = Math.max(1, Math.round(len / 4));
-
-      const verts = [];
-      const uvs = [];
-      const indices = [];
-
-      const nx = dz / len;
-      const nz = -dx / len;
-
+      const verts = [], uvs = [], indices = [];
+      const nx = dz / len, nz = -dx / len;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
-        const cx = x1 + dx * t;
-        const cz = z1 + dz * t;
-        const lx = cx - nx * width / 2;
-        const lz = cz - nz * width / 2;
-        const rx = cx + nx * width / 2;
-        const rz = cz + nz * width / 2;
-
+        const cx = x1 + dx * t, cz = z1 + dz * t;
+        const lx = cx - nx * width / 2, lz = cz - nz * width / 2;
+        const rx = cx + nx * width / 2, rz = cz + nz * width / 2;
         const ly = this.terrain.heightAt(lx, lz) + 0.05;
         const ry = this.terrain.heightAt(rx, rz) + 0.05;
-
         verts.push(lx, ly, lz);
         verts.push(rx, ry, rz);
         uvs.push(0, t * len / 2);
         uvs.push(width / 2, t * len / 2);
-
         if (i < steps) {
           const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
           indices.push(a, b, c);
           indices.push(b, d, c);
         }
       }
-
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.setIndex(indices);
       geo.computeVertexNormals();
       geo.computeBoundingSphere();
-      this._allPath.push({ geo, pos: new THREE.Vector3(0, 0, 0) });
+      this._allStone.push({ geo, pos: new THREE.Vector3(0, 0, 0) });
     };
 
-    makePath(0, 0, -58, -48, 1.8);   // General trader
-    makePath(0, 0,  56, -50, 1.8);   // Food merchant
-    makePath(0, 0, -64,   4, 1.8);   // Blacksmith
-    makePath(0, 0,  64,   8, 1.8);   // Alchemist
-    makePath(0, 0, -44,  60, 1.8);   // Training
-    makePath(0, 0,  46,  60, 1.8);   // Quest hall
+    makePath(0, 0, -58, -48, 1.8);
+    makePath(0, 0,  56, -50, 1.8);
+    makePath(0, 0, -64,   4, 1.8);
+    makePath(0, 0,  64,   8, 1.8);
+    makePath(0, 0, -44,  60, 1.8);
+    makePath(0, 0,  46,  60, 1.8);
   }
 
   _buildEntranceGate() {
@@ -565,8 +564,7 @@ export class VillageSystem {
   _buildTrainingGround(x, z) {
     const y = this.terrain.heightAt(x, z);
     for (let i = 0; i < 3; i++) {
-      const dx = x + (i - 1) * 4.2;
-      const dz = z;
+      const dx = x + (i - 1) * 4.2, dz = z;
       const dy = this.terrain.heightAt(dx, dz);
       this._allWood.push({ geo: new THREE.CylinderGeometry(0.14, 0.16, 2.4, 6), pos: new THREE.Vector3(dx, dy + 1.2, dz) });
       this._allWood.push({ geo: new THREE.BoxGeometry(1.6, 0.14, 0.14), pos: new THREE.Vector3(dx, dy + 1.7, dz) });

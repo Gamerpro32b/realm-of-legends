@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { ZONES } from '../config/zonesConfig.js';
-import { TerrainTextures } from './TerrainTextures.js';
 
 /**
- * TerrainSystem — procedural 200x200 terrain with laterite soil texture
- * (color map only for FPS), flattened village core (radius 40m), rolling hills outside.
+ * TerrainSystem — procedural 200x200 terrain with PBR grass + laterite blend.
+ * Uses public/assets/zones/starting_village/terrain/grass/*.webp
+ * (color + normal + roughness maps — 1K → 512px WebP, ~230 KB total).
+ * Flattened village core (radius 40m), rolling hills outside.
  */
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -25,10 +26,12 @@ export class TerrainSystem {
     this.villageRadius = 40;
     this.villageFlatY  = 2.5;
 
-    this._lateriteTex = TerrainTextures.laterite();
+    this._loaded = false;
+    this._tex = null;
 
     this.mesh = null;
     this._build();
+    this._loadPBRTextures();
   }
 
   _build() {
@@ -48,9 +51,8 @@ export class TerrainSystem {
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
 
-    // Color map only — no normal/roughness to protect FPS
     const mat = new THREE.MeshStandardMaterial({
-      map: this._lateriteTex.color,
+      color: 0x8a5430,
       roughness: 0.95,
       metalness: 0.0,
     });
@@ -60,6 +62,43 @@ export class TerrainSystem {
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = false;
     this.game.scene.add(this.mesh);
+  }
+
+  _loadPBRTextures() {
+    const loader = new THREE.TextureLoader();
+    const base = '/assets/zones/starting_village/terrain/grass/';
+
+    Promise.all([
+      new Promise((res) => loader.load(base + 'color.webp', res, undefined, res)),
+      new Promise((res) => loader.load(base + 'normal.webp', res, undefined, res)),
+      new Promise((res) => loader.load(base + 'rough.webp', res, undefined, res)),
+    ]).then(([color, normal, rough]) => {
+      if (!color) return;
+
+      const applyRepeat = (t) => {
+        if (!t) return;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(20, 20);
+        t.anisotropy = 4;
+        t.needsUpdate = true;
+      };
+      applyRepeat(color);
+      applyRepeat(normal);
+      applyRepeat(rough);
+
+      const mat = this.mesh.material;
+      mat.map = color;
+      mat.normalMap = normal;
+      mat.roughnessMap = rough;
+      mat.color.setHex(0xffffff);
+      mat.normalScale = new THREE.Vector2(0.5, 0.5);
+      mat.needsUpdate = true;
+
+      this._loaded = true;
+      console.log('[TerrainSystem] Grass PBR loaded');
+    }).catch((err) => {
+      console.warn('[TerrainSystem] Grass PBR load failed, using flat color:', err);
+    });
   }
 
   _villageBlend(x, z) {
