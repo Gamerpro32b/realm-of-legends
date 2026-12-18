@@ -18,10 +18,12 @@ import { PlayerSystem } from './player/Player.js';
 import { VirtualJoystick } from './player/Joystick.js';
 import { assetManager } from './assets/AssetManager.js';
 import { LoadingScreen } from './ui/LoadingScreen.js';
+import { SaveManager } from './systems/SaveManager.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
 const loading = new LoadingScreen();
+const saveManager = new SaveManager();
 
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
@@ -170,25 +172,21 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   playerSystem.input.y = 0;
 
   loading.animateProgress(1600, () => {
-    // Move player to center of new zone
     const tx = nextZone.x + (Math.random() - 0.5) * 20;
     const tz = nextZone.z + (Math.random() - 0.5) * 20;
     playerSystem.position.x = tx;
     playerSystem.position.z = tz;
     playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
 
-    // Rebuild terrain + vegetation around the new zone center
     if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
     terrainSystem.rebuildAt(nextZone.x, nextZone.z);
     treeSystem.recenterAt(nextZone.x, nextZone.z);
     rockSystem.recenterAt(nextZone.x, nextZone.z);
     grassSystem.recenterAt(nextZone.x, nextZone.z);
 
-    // Update current zone + banner
     zoneSystem.currentZone = nextZone;
     zoneSystem.showZoneBanner(nextZone);
 
-    // Fix weather if new zone doesn't allow current weather
     const allowed = zoneSystem.getAllowedWeather();
     if (!allowed.includes(weatherSystem.state)) {
       const fallback = allowed[0] || 'clear';
@@ -252,6 +250,7 @@ const fpsData = {
 let cachedCount = -1;
 let cacheCheckTimer = 0;
 let domUpdateTimer = 0;
+let autosaveTimer = 0;
 
 const debugSystem = {
   update(delta) {
@@ -272,6 +271,20 @@ const debugSystem = {
     if (cacheCheckTimer >= 2) {
       cacheCheckTimer = 0;
       assetManager.listCache().then((list) => { cachedCount = list.length; });
+    }
+
+    // Autosave every 10 seconds
+    autosaveTimer += delta;
+    if (autosaveTimer >= 10) {
+      autosaveTimer = 0;
+      saveManager.save({
+        playerX: playerSystem.position.x,
+        playerY: playerSystem.position.y,
+        playerZ: playerSystem.position.z,
+        zoneId: zoneSystem.zoneId,
+        weather: weatherSystem.state,
+        hour: timeSystem.getHour(),
+      });
     }
 
     domUpdateTimer += delta;
@@ -303,5 +316,39 @@ game.addSystem(debugSystem);
 window.__weather = weatherSystem;
 window.__zones = zoneSystem;
 window.__chunks = chunkManager;
+window.__save = saveManager;
 
 game.start();
+
+// Load saved data on startup and restore position / zone / weather
+(async () => {
+  const data = await saveManager.load();
+  if (!data) return;
+
+  console.log('[SaveManager] Restoring save:', data);
+
+  if (data.zoneId) {
+    const savedZone = zoneSystem.getZoneById(data.zoneId);
+    if (savedZone) {
+      zoneSystem.currentZone = savedZone;
+      zoneSystem.showZoneBanner(savedZone);
+    }
+  }
+
+  if (typeof data.playerX === 'number' && typeof data.playerZ === 'number') {
+    const tx = data.playerX;
+    const tz = data.playerZ;
+    playerSystem.position.x = tx;
+    playerSystem.position.z = tz;
+    playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
+  }
+
+  if (data.weather) {
+    weatherSystem.setWeather(data.weather);
+    weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1);
+  }
+
+  if (typeof data.hour === 'number') {
+    timeSystem.setHour(data.hour);
+  }
+})();

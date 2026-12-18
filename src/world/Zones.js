@@ -1,52 +1,28 @@
+import { ZONES, ZONE_ORDER } from '../config/zonesConfig.js';
+
 /**
- * ZoneSystem — detects the current zone.
- * IMPORTANT: While we only have one 200x200 terrain patch active at a time,
- * each zone's playable radius is kept at 190x190 (half = 95) so the player
- * crosses the gate BEFORE reaching the terrain edge (no falling into void).
- * Planned world sizes (500/1000/800/800) will be enabled when chunk streaming
- * is added later.
+ * ZoneSystem — uses central zonesConfig.js for all zone data.
+ * Keeps safe playable patch size (190x190) until chunk streaming is added.
  */
 export class ZoneSystem {
   constructor(game, options = {}) {
     this.game = game;
 
-    // Playable size per zone right now = 190x190 (safe inside 200x200 terrain)
-    const SAFE = 190;
-
-    this.zones = options.zones ?? [
-      {
-        id: 'starting_village',
-        name: 'Starting Village',
-        x: 0, z: 0,
-        width: SAFE, depth: SAFE,
-        climate: 'village',
-        allowedWeather: ['clear', 'fog'],
-      },
-      {
-        id: 'golden_savannah',
-        name: 'Golden Savannah',
-        x: -300, z: 0,
-        width: SAFE, depth: SAFE,
-        climate: 'savannah',
-        allowedWeather: ['clear', 'rain', 'fog'],
-      },
-      {
-        id: 'ancient_rainforest',
-        name: 'Ancient Rainforest',
-        x: 300, z: 0,
-        width: SAFE, depth: SAFE,
-        climate: 'rainforest',
-        allowedWeather: ['rain', 'fog', 'clear'],
-      },
-      {
-        id: 'great_riverlands',
-        name: 'Great Riverlands',
-        x: 0, z: 300,
-        width: SAFE, depth: SAFE,
-        climate: 'riverlands',
-        allowedWeather: ['clear', 'rain', 'fog'],
-      },
-    ];
+    // Build zone list from config
+    this.zones = ZONE_ORDER.map((id) => {
+      const z = ZONES[id];
+      return {
+        id: z.id,
+        name: z.name,
+        x: z.spawn.x,
+        z: z.spawn.z,
+        width: z.playablePatch.width,
+        depth: z.playablePatch.depth,
+        climate: z.climate,
+        allowedWeather: z.allowedWeather,
+        config: z,
+      };
+    });
 
     this.currentZone = null;
     this._player = null;
@@ -91,8 +67,6 @@ export class ZoneSystem {
       if (!this._player) return;
     }
 
-    // Zone detection is now driven by ChunkManager (loading gate),
-    // but we still keep this for initial assignment + UI display.
     if (!this.currentZone) {
       this.currentZone = this.zones[0];
       this._showZoneName(this.currentZone.name);
@@ -122,5 +96,9 @@ export class ZoneSystem {
   getAllowedWeather() {
     if (!this.currentZone) return ['clear', 'rain', 'snow', 'fog'];
     return this.currentZone.allowedWeather;
+  }
+
+  getZoneById(id) {
+    return this.zones.find(z => z.id === id) || null;
   }
 }
