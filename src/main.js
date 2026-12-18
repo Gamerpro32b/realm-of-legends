@@ -179,6 +179,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
     playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
 
     if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
+    terrainSystem.setZoneTerrain(nextZone.config.terrain);
     terrainSystem.rebuildAt(nextZone.x, nextZone.z);
     treeSystem.recenterAt(nextZone.x, nextZone.z);
     rockSystem.recenterAt(nextZone.x, nextZone.z);
@@ -273,7 +274,6 @@ const debugSystem = {
       assetManager.listCache().then((list) => { cachedCount = list.length; });
     }
 
-    // Autosave every 10 seconds
     autosaveTimer += delta;
     if (autosaveTimer >= 10) {
       autosaveTimer = 0;
@@ -332,6 +332,10 @@ game.start();
     if (savedZone) {
       zoneSystem.currentZone = savedZone;
       zoneSystem.showZoneBanner(savedZone);
+      if (savedZone.config && savedZone.config.terrain) {
+        terrainSystem.setZoneTerrain(savedZone.config.terrain);
+        terrainSystem.rebuildAt(savedZone.x, savedZone.z);
+      }
     }
   }
 

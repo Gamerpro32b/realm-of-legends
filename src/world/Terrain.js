@@ -1,10 +1,9 @@
 import * as THREE from 'three';
+import { ZONES } from '../config/zonesConfig.js';
 
 /**
- * TerrainSystem — procedural 200x200 terrain with red-earth vertex colors.
- * World-space continuous noise: heightAt(x, z) returns the same height for
- * the same world coords no matter where the chunk center is.
- * rebuildAt(cx, cz) recenters the mesh around (cx, cz) without visual jumps.
+ * TerrainSystem — procedural 200x200 terrain with per-zone vertex colors.
+ * Reads low/mid/high colors and maxHeight from zonesConfig based on active zone.
  */
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -15,6 +14,12 @@ export class TerrainSystem {
 
     this.centerX = options.centerX ?? 0;
     this.centerZ = options.centerZ ?? 0;
+
+    this.currentZoneConfig = ZONES.starting_village.terrain;
+    this._lowColor = new THREE.Color(this.currentZoneConfig.lowColor);
+    this._midColor = new THREE.Color(this.currentZoneConfig.midColor);
+    this._highColor = new THREE.Color(this.currentZoneConfig.highColor);
+    this._tempColor = new THREE.Color();
 
     this.mesh = null;
     this._build();
@@ -27,11 +32,6 @@ export class TerrainSystem {
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
 
-    const lowColor = new THREE.Color(0x6b3410);
-    const midColor = new THREE.Color(0x8b4513);
-    const highColor = new THREE.Color(0xa0522d);
-    const tempColor = new THREE.Color();
-
     for (let i = 0; i < pos.count; i++) {
       const localX = pos.getX(i);
       const localZ = pos.getZ(i);
@@ -43,13 +43,13 @@ export class TerrainSystem {
 
       const t = THREE.MathUtils.clamp(y / this.maxHeight, 0, 1);
       if (t < 0.5) {
-        tempColor.copy(lowColor).lerp(midColor, t * 2);
+        this._tempColor.copy(this._lowColor).lerp(this._midColor, t * 2);
       } else {
-        tempColor.copy(midColor).lerp(highColor, (t - 0.5) * 2);
+        this._tempColor.copy(this._midColor).lerp(this._highColor, (t - 0.5) * 2);
       }
-      colors[i * 3 + 0] = tempColor.r;
-      colors[i * 3 + 1] = tempColor.g;
-      colors[i * 3 + 2] = tempColor.b;
+      colors[i * 3 + 0] = this._tempColor.r;
+      colors[i * 3 + 1] = this._tempColor.g;
+      colors[i * 3 + 2] = this._tempColor.b;
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -70,7 +70,6 @@ export class TerrainSystem {
     this.game.scene.add(this.mesh);
   }
 
-  /** World-space continuous noise: same (x,z) → always same height */
   _noiseHeight(x, z) {
     const s1 = Math.sin(x * 0.03) * Math.cos(z * 0.03) * 4.0;
     const s2 = Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.05 + 2.1) * 2.0;
@@ -83,11 +82,14 @@ export class TerrainSystem {
     return this._noiseHeight(worldX, worldZ);
   }
 
-  /**
-   * Recenter mesh at (cx, cz) in world coords.
-   * The mesh geometry stays local (-100..+100), but we recompute heights
-   * from world-space noise so the shape matches seamlessly.
-   */
+  setZoneTerrain(zoneConfig) {
+    this.currentZoneConfig = zoneConfig;
+    this._lowColor.set(zoneConfig.lowColor);
+    this._midColor.set(zoneConfig.midColor);
+    this._highColor.set(zoneConfig.highColor);
+    this.maxHeight = zoneConfig.maxHeight;
+  }
+
   rebuildAt(cx, cz) {
     this.centerX = cx;
     this.centerZ = cz;
@@ -95,11 +97,6 @@ export class TerrainSystem {
     const geo = this.mesh.geometry;
     const pos = geo.attributes.position;
     const colors = geo.attributes.color;
-
-    const lowColor = new THREE.Color(0x6b3410);
-    const midColor = new THREE.Color(0x8b4513);
-    const highColor = new THREE.Color(0xa0522d);
-    const tempColor = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
       const localX = pos.getX(i);
@@ -112,11 +109,11 @@ export class TerrainSystem {
 
       const t = THREE.MathUtils.clamp(y / this.maxHeight, 0, 1);
       if (t < 0.5) {
-        tempColor.copy(lowColor).lerp(midColor, t * 2);
+        this._tempColor.copy(this._lowColor).lerp(this._midColor, t * 2);
       } else {
-        tempColor.copy(midColor).lerp(highColor, (t - 0.5) * 2);
+        this._tempColor.copy(this._midColor).lerp(this._highColor, (t - 0.5) * 2);
       }
-      colors.setXYZ(i, tempColor.r, tempColor.g, tempColor.b);
+      colors.setXYZ(i, this._tempColor.r, this._tempColor.g, this._tempColor.b);
     }
 
     pos.needsUpdate = true;
