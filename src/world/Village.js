@@ -4,14 +4,20 @@ import { TerrainTextures } from './TerrainTextures.js';
 import { assetManager } from '../assets/AssetManager.js';
 
 /**
- * VillageSystem — Yoruba-inspired Starting Village (FPS-optimized).
- * - Stone road: color map only, 1 merged mesh
- * - Huts from house_1.glb: scaled to 4.5m, slight variation
- * - Windows: placed properly at hut radius
- * - Elder hall: moderate 7x5x3.4m
- * - Market: 3.8m canopy
- * - Gate: 5.8m posts
- * - Grass: outer rim only (60 clumps)
+ * VillageSystem — Starting Village as an RPG service & quest settlement.
+ * Layout (scaled to current 200x200 terrain; later un-scaled to 500x500):
+ *   - Main south entrance gate: (0, -88)
+ *   - Northern exit to Golden Savannah: (0, +88)
+ *   - Central village square (open): (0, 0) — well, notice board, fire, 2 trees
+ *   - General trader: (-58, -48)
+ *   - Food merchant: (+56, -50)
+ *   - Blacksmith (forge + chimney): (-64, +4)
+ *   - Alchemist (potion shop): (+64, +8)
+ *   - Training ground: (-44, +60)
+ *   - Quest Hall / Elder compound: (+46, +60)
+ *   - 3 scattered residential huts away from square
+ * All geometry merged into ~8 draw calls + 1 InstancedMesh for huts.
+ * No NPCs/shop interiors yet — reserved footprints only.
  */
 export class VillageSystem {
   constructor(game, terrainSystem, collisionsSystem, zoneConfig) {
@@ -26,16 +32,15 @@ export class VillageSystem {
     this._texMud = VillageTextures.mudBrick();
     this._texThatch = VillageTextures.thatch();
     this._texDirt = VillageTextures.dirt();
-
     this._stoneTex = TerrainTextures.stone();
 
     this._matMud = new THREE.MeshStandardMaterial({
       map: this._texMud, color: 0xffe0c0, roughness: 0.9, metalness: 0.0,
-      emissive: 0x1a0d05, emissiveIntensity: 0.25,
+      emissive: 0x1a0d05, emissiveIntensity: 0.22,
     });
     this._matThatch = new THREE.MeshStandardMaterial({
       map: this._texThatch, color: 0xffe6b0, roughness: 1.0, metalness: 0.0,
-      emissive: 0x1a1206, emissiveIntensity: 0.2,
+      emissive: 0x1a1206, emissiveIntensity: 0.18,
     });
     this._matWood = new THREE.MeshStandardMaterial({
       color: 0x7a512c, roughness: 0.85, metalness: 0.0,
@@ -52,12 +57,12 @@ export class VillageSystem {
     this._matGrass = new THREE.MeshStandardMaterial({
       color: 0x4c6b2a, roughness: 0.95, metalness: 0.0,
     });
-    // Stone: color map only (no normal/roughness → cheaper)
     this._matStone = new THREE.MeshStandardMaterial({
       map: this._stoneTex.color,
       roughness: 0.95,
       metalness: 0.0,
     });
+    this._matFire = new THREE.MeshBasicMaterial({ color: 0xff7722 });
 
     this._allMud = [];
     this._allThatch = [];
@@ -66,29 +71,51 @@ export class VillageSystem {
     this._allWindow = [];
     this._allGrass = [];
     this._allStone = [];
+
+    // Key coordinates (active 200x200 scale)
+    this.POS = {
+      entrance:     { x: 0,   z: -88 },
+      northExit:    { x: 0,   z:  88 },
+      square:       { x: 0,   z:   0 },
+      generalTrader:{ x: -58, z: -48 },
+      foodMerchant: { x:  56, z: -50 },
+      blacksmith:   { x: -64, z:   4 },
+      alchemist:    { x:  64, z:   8 },
+      training:     { x: -44, z:  60 },
+      questHall:    { x:  46, z:  60 },
+    };
   }
 
   async load() {
     if (this._built || !this.zoneConfig) return;
-    const cfg = this.zoneConfig;
 
     try {
-      await this._loadHouseModel(cfg.buildings || []);
+      await this._loadResidentialHuts([
+        { x: -38, z: -22, rotY: 1.2, scale: 1.0 },
+        { x:  36, z:  24, rotY: 2.4, scale: 0.95 },
+        { x: -18, z:  32, rotY: 3.6, scale: 1.05 },
+      ]);
     } catch (err) {
-      console.warn('[VillageSystem] house_1.glb failed, falling back:', err);
-      this._buildMainHuts(cfg.buildings || []);
+      console.warn('[VillageSystem] Huts GLB failed, fallback:', err);
     }
 
-    this._buildStoneRoads();
-    this._buildElderCompound(0, -28);
-    this._buildMarketStalls(24, 4);
-    this._buildGate(0, 30);
-    this._buildNoticeBoard(6, 25);
-    this._buildWell(-15, -15);
-    this._buildFarmingPlots(30, -18);
-    this._buildCookingArea(0, 0);
+    // Ground & roads
+    this._buildStoneMainRoad();
+    this._buildBranchPaths();
+    this._buildCentralSquare();
+
+    // Service buildings (RPG settlement)
+    this._buildEntranceGate();
+    this._buildNorthernExit();
+    this._buildBlacksmith(this.POS.blacksmith.x, this.POS.blacksmith.z);
+    this._buildAlchemist(this.POS.alchemist.x, this.POS.alchemist.z);
+    this._buildGeneralTrader(this.POS.generalTrader.x, this.POS.generalTrader.z);
+    this._buildFoodMerchant(this.POS.foodMerchant.x, this.POS.foodMerchant.z);
+    this._buildQuestHall(this.POS.questHall.x, this.POS.questHall.z);
+    this._buildTrainingGround(this.POS.training.x, this.POS.training.z);
     this._buildGrassEdges();
 
+    // Merge all into draw calls
     this._addMerged(this._allStone, this._matStone, false);
     this._addMerged(this._allMud, this._matMud, true);
     this._addMerged(this._allThatch, this._matThatch, true);
@@ -106,7 +133,7 @@ export class VillageSystem {
     this._allGrass = [];
 
     this._built = true;
-    console.log('[VillageSystem] Built FPS-optimized village (7 merged meshes + 1 instanced huts)');
+    console.log('[VillageSystem] RPG Service Settlement built');
   }
 
   _dequantGeo(geo) {
@@ -143,7 +170,7 @@ export class VillageSystem {
     return g;
   }
 
-  async _loadHouseModel(buildings) {
+  async _loadResidentialHuts(huts) {
     const gltf = await assetManager.load('/assets/zones/starting_village/buildings/house_1.glb');
     const template = gltf.scene;
     template.updateMatrixWorld(true);
@@ -164,7 +191,7 @@ export class VillageSystem {
     mergedGeo.computeBoundingBox();
     const box = mergedGeo.boundingBox;
     const height = box.max.y - box.min.y;
-    const targetHeight = 4.5;              // moderate, believable
+    const targetHeight = 4.5;
     const scaleFactor = targetHeight / height;
     mergedGeo.translate(0, -box.min.y, 0);
 
@@ -174,7 +201,6 @@ export class VillageSystem {
     if (mat.emissive) mat.emissive.setHex(0x140a04);
     mat.emissiveIntensity = 0.2;
 
-    const huts = buildings.filter(b => b.type === 'hut');
     const inst = new THREE.InstancedMesh(mergedGeo, mat, huts.length);
     inst.castShadow = true;
     inst.receiveShadow = true;
@@ -184,42 +210,16 @@ export class VillageSystem {
     huts.forEach((h, i) => {
       const ty = this.terrain.heightAt(h.x, h.z);
       dummy.position.set(h.x, ty, h.z);
-      dummy.rotation.set(0, (h.rotY ?? 0) + Math.PI, 0);
-      const variation = 0.9 + ((i * 37) % 100) / 100 * 0.2; // 0.9–1.1
-      const s = (h.scale ?? 1.0) * scaleFactor * variation;
+      dummy.rotation.set(0, h.rotY ?? 0, 0);
+      const s = (h.scale ?? 1.0) * scaleFactor;
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
-
-      // window position: house radius ~ 2.0m * scale
-      const dx = -h.x, dz = -h.z;
-      const len = Math.hypot(dx, dz) || 1;
-      const nx = dx / len, nz = dz / len;
-      const wx = h.x + nx * 2.05 * (h.scale ?? 1);
-      const wz = h.z + nz * 2.05 * (h.scale ?? 1);
-      this._allWindow.push({
-        geo: new THREE.BoxGeometry(0.55, 0.65, 0.1),
-        pos: new THREE.Vector3(wx, ty + 1.7, wz),
-        rotY: Math.atan2(nx, nz),
-      });
 
       if (this.collisions) this.collisions.addObstacle(h.x, h.z, 2.2 * (h.scale ?? 1.0));
     });
     inst.instanceMatrix.needsUpdate = true;
     this.game.scene.add(inst);
-
-    console.log(`[VillageSystem] Instanced house_1.glb × ${huts.length} huts (${targetHeight}m)`);
-  }
-
-  _buildMainHuts(buildings) {
-    const huts = buildings.filter(b => b.type === 'hut');
-    for (const h of huts) {
-      const y = this.terrain.heightAt(h.x, h.z);
-      const s = h.scale ?? 1.0;
-      this._allMud.push({ geo: new THREE.CylinderGeometry(2.0, 2.3, 2.9, 12), pos: new THREE.Vector3(h.x, y + 1.45 * s, h.z), rotY: h.rotY ?? 0, scale: s });
-      this._allThatch.push({ geo: new THREE.ConeGeometry(3.1, 1.8, 12), pos: new THREE.Vector3(h.x, y + 3.8 * s, h.z), rotY: h.rotY ?? 0, scale: s });
-      if (this.collisions) this.collisions.addObstacle(h.x, h.z, 2.4 * s);
-    }
   }
 
   _mergeParts(parts) {
@@ -292,159 +292,290 @@ export class VillageSystem {
     this.game.scene.add(mesh);
   }
 
-  _buildStoneRoads() {
-    const cx = 0, cz = 0;
-    const centerY = this.terrain.heightAt(cx, cz);
-
-    // Adjust UVs so stone repeats look natural (larger tiles) — handled by making the geometry wider
-    const makeQuad = (w, d, x, z, y) => {
+  // === MAIN ROAD: South entrance to North exit (stone paving) ===
+  _buildStoneMainRoad() {
+    const makeQuad = (w, d, x, z) => {
+      const y = this.terrain.heightAt(x, z);
       const g = new THREE.PlaneGeometry(w, d, 1, 1);
       g.rotateX(-Math.PI / 2);
-      // scale UV by size so texture doesn't look like checkerboard
       const uv = g.attributes.uv;
       for (let i = 0; i < uv.count; i++) {
-        uv.setXY(i, uv.getX(i) * w / 3.0, uv.getY(i) * d / 3.0);
+        uv.setXY(i, uv.getX(i) * w / 2.5, uv.getY(i) * d / 2.5);
       }
       uv.needsUpdate = true;
-      this._allStone.push({ geo: g, pos: new THREE.Vector3(x, y + 0.07, z) });
+      this._allStone.push({ geo: g, pos: new THREE.Vector3(x, y + 0.06, z) });
     };
 
-    // Central stone disc
-    const discGeo = new THREE.CircleGeometry(14, 32);
+    // Main north-south paved road, 3m wide, from entrance (-88) to north exit (+88)
+    for (let z = -86; z <= 86; z += 4) {
+      makeQuad(3.2, 3.8, 0, z);
+    }
+
+    // Circular central square paving (radius 12)
+    const discGeo = new THREE.CircleGeometry(12, 32);
     discGeo.rotateX(-Math.PI / 2);
     const uvD = discGeo.attributes.uv;
     for (let i = 0; i < uvD.count; i++) {
-      uvD.setXY(i, uvD.getX(i) * 9, uvD.getY(i) * 9);
+      uvD.setXY(i, uvD.getX(i) * 8, uvD.getY(i) * 8);
     }
     uvD.needsUpdate = true;
-    this._allStone.push({ geo: discGeo, pos: new THREE.Vector3(cx, centerY + 0.07, cz) });
-
-    // South path (to gate)
-    for (let i = 0; i < 4; i++) {
-      const pz = 18 + i * 3.5;
-      const py = this.terrain.heightAt(cx, pz);
-      makeQuad(4.6, 3.6, cx, pz, py);
-    }
-    // North path (to elder)
-    for (let i = 0; i < 3; i++) {
-      const pz = -(17 + i * 3.5);
-      const py = this.terrain.heightAt(cx, pz);
-      makeQuad(4.6, 3.6, cx, pz, py);
-    }
-    // West path
-    for (let i = 0; i < 3; i++) {
-      const px = -(17 + i * 3.5);
-      const py = this.terrain.heightAt(px, cz);
-      makeQuad(3.6, 4.6, px, cz, py);
-    }
-    // East path
-    for (let i = 0; i < 3; i++) {
-      const px = 17 + i * 3.5;
-      const py = this.terrain.heightAt(px, cz);
-      makeQuad(3.6, 4.6, px, cz, py);
-    }
+    const yCenter = this.terrain.heightAt(0, 0);
+    this._allStone.push({ geo: discGeo, pos: new THREE.Vector3(0, yCenter + 0.07, 0) });
   }
 
-  _buildElderCompound(x, z) {
-    const y = this.terrain.heightAt(x, z);
-    this._allMud.push({ geo: new THREE.BoxGeometry(7, 3.4, 5), pos: new THREE.Vector3(x, y + 1.7, z) });
-    this._allThatch.push({ geo: new THREE.BoxGeometry(8.2, 0.4, 3.8), pos: new THREE.Vector3(x, y + 3.95, z - 1.5) });
-    this._allThatch.push({ geo: new THREE.BoxGeometry(8.2, 0.4, 3.8), pos: new THREE.Vector3(x, y + 3.95, z + 1.5) });
-    for (const px of [-3.2, -1.6, 0, 1.6, 3.2]) {
-      this._allWood.push({ geo: new THREE.CylinderGeometry(0.14, 0.16, 3.4, 6), pos: new THREE.Vector3(x + px, y + 1.7, z + 2.9) });
-    }
-    for (const wx of [-2.0, 0, 2.0]) {
-      this._allWindow.push({ geo: new THREE.BoxGeometry(0.75, 0.9, 0.1), pos: new THREE.Vector3(x + wx, y + 2.0, z + 2.55) });
-    }
-    if (this.collisions) this.collisions.addObstacle(x, z, 4.2);
-  }
-
-  _buildMarketStalls(x, z) {
-    for (let i = 0; i < 4; i++) {
-      const sx = x + (i % 2) * 5.8, sz = z + Math.floor(i / 2) * 5.8;
-      const y = this.terrain.heightAt(sx, sz);
-      for (const [dx, dz] of [[-1.3,-1.3],[1.3,-1.3],[-1.3,1.3],[1.3,1.3]]) {
-        this._allWood.push({ geo: new THREE.CylinderGeometry(0.12, 0.14, 2.8, 6), pos: new THREE.Vector3(sx + dx, y + 1.4, sz + dz) });
+  // === BRANCH PATHS TO SERVICES ===
+  _buildBranchPaths() {
+    const makePath = (x1, z1, x2, z2, width = 2.2) => {
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      const steps = Math.max(1, Math.round(len / 4));
+      for (let i = 0; i < steps; i++) {
+        const t = (i + 0.5) / steps;
+        const mx = x1 + dx * t;
+        const mz = z1 + dz * t;
+        const y = this.terrain.heightAt(mx, mz);
+        const g = new THREE.PlaneGeometry(width, len / steps + 0.2, 1, 1);
+        g.rotateX(-Math.PI / 2);
+        const uv = g.attributes.uv;
+        for (let k = 0; k < uv.count; k++) {
+          uv.setXY(k, uv.getX(k) * width / 2.5, uv.getY(k) * (len / steps) / 2.5);
+        }
+        uv.needsUpdate = true;
+        this._allStone.push({
+          geo: g,
+          pos: new THREE.Vector3(mx, y + 0.06, mz),
+          rotY: Math.atan2(dx, dz),
+        });
       }
-      this._allThatch.push({ geo: new THREE.BoxGeometry(3.8, 0.28, 3.8), pos: new THREE.Vector3(sx, y + 2.95, sz) });
-      this._allWood.push({ geo: new THREE.BoxGeometry(2.2, 0.85, 1.3), pos: new THREE.Vector3(sx, y + 0.42, sz) });
-      if (this.collisions) this.collisions.addObstacle(sx, sz, 1.7);
-    }
+    };
+
+    // From central square to each service
+    makePath(0, 0, -58, -48, 2.2);   // General trader
+    makePath(0, 0,  56, -50, 2.2);   // Food merchant
+    makePath(0, 0, -64,   4, 2.2);   // Blacksmith
+    makePath(0, 0,  64,   8, 2.2);   // Alchemist
+    makePath(0, 0, -44,  60, 2.2);   // Training ground
+    makePath(0, 0,  46,  60, 2.2);   // Quest hall
   }
 
-  _buildGate(x, z) {
-    const y = this.terrain.heightAt(x, z);
-    const postGeo = new THREE.CylinderGeometry(0.32, 0.38, 5.8, 8);
-    this._allWood.push({ geo: postGeo, pos: new THREE.Vector3(x - 2.9, y + 2.9, z) });
-    this._allWood.push({ geo: postGeo, pos: new THREE.Vector3(x + 2.9, y + 2.9, z) });
-    this._allWood.push({ geo: new THREE.BoxGeometry(6.8, 0.45, 0.45), pos: new THREE.Vector3(x, y + 5.5, z) });
-    this._allWood.push({ geo: new THREE.BoxGeometry(5.9, 0.32, 0.32), pos: new THREE.Vector3(x, y + 4.85, z) });
-    if (this.collisions) {
-      this.collisions.addObstacle(x - 2.9, z, 0.45);
-      this.collisions.addObstacle(x + 2.9, z, 0.45);
-    }
-  }
+  // === CENTRAL SQUARE (keep open: well, fire, notice board, 2 trees) ===
+  _buildCentralSquare() {
+    // Well at (-4, -3)
+    const wx = -4, wz = -3;
+    const wy = this.terrain.heightAt(wx, wz);
+    this._allStone.push({ geo: new THREE.CylinderGeometry(1.1, 1.2, 0.85, 12, 1, true), pos: new THREE.Vector3(wx, wy + 0.42, wz) });
+    const water = new THREE.CircleGeometry(0.95, 12); water.rotateX(-Math.PI / 2);
+    this._allDark.push({ geo: water, pos: new THREE.Vector3(wx, wy + 0.52, wz) });
+    for (const dx of [-1.2, 1.2]) this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.1, 6), pos: new THREE.Vector3(wx + dx, wy + 1.05, wz) });
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.06, 0.06, 2.7, 6), pos: new THREE.Vector3(wx, wy + 2.1, wz) });
+    this._allThatch.push({ geo: new THREE.BoxGeometry(3.0, 0.2, 2.0), pos: new THREE.Vector3(wx, wy + 2.3, wz) });
+    if (this.collisions) this.collisions.addObstacle(wx, wz, 1.3);
 
-  _buildNoticeBoard(x, z) {
-    const y = this.terrain.heightAt(x, z);
-    this._allWood.push({ geo: new THREE.CylinderGeometry(0.09, 0.11, 1.9, 6), pos: new THREE.Vector3(x - 0.9, y + 0.95, z) });
-    this._allWood.push({ geo: new THREE.CylinderGeometry(0.09, 0.11, 1.9, 6), pos: new THREE.Vector3(x + 0.9, y + 0.95, z) });
-    this._allWood.push({ geo: new THREE.BoxGeometry(2.0, 1.2, 0.1), pos: new THREE.Vector3(x, y + 1.4, z) });
-  }
+    // Notice board at (6, 4)
+    const nx = 6, nz = 4, ny = this.terrain.heightAt(nx, nz);
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(nx - 0.8, ny + 0.9, nz) });
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(nx + 0.8, ny + 0.9, nz) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(1.8, 1.1, 0.1), pos: new THREE.Vector3(nx, ny + 1.35, nz) });
 
-  _buildWell(x, z) {
-    const y = this.terrain.heightAt(x, z);
-    this._allStone.push({ geo: new THREE.CylinderGeometry(1.25, 1.35, 0.95, 12, 1, true), pos: new THREE.Vector3(x, y + 0.47, z) });
-    const water = new THREE.CircleGeometry(1.1, 12);
-    water.rotateX(-Math.PI / 2);
-    this._allDark.push({ geo: water, pos: new THREE.Vector3(x, y + 0.58, z) });
-    for (const dx of [-1.35, 1.35]) this._allWood.push({ geo: new THREE.CylinderGeometry(0.09, 0.11, 2.3, 6), pos: new THREE.Vector3(x + dx, y + 1.15, z) });
-    this._allWood.push({ geo: new THREE.CylinderGeometry(0.07, 0.07, 3.0, 6), pos: new THREE.Vector3(x, y + 2.3, z) });
-    this._allThatch.push({ geo: new THREE.BoxGeometry(3.4, 0.22, 2.2), pos: new THREE.Vector3(x, y + 2.5, z) });
-    if (this.collisions) this.collisions.addObstacle(x, z, 1.5);
-  }
-
-  _buildFarmingPlots(x, z) {
-    const y = this.terrain.heightAt(x, z);
-    for (let i = 0; i < 2; i++) {
-      const px = x + i * 6.5, pz = z;
-      this._allDark.push({ geo: new THREE.BoxGeometry(4.7, 0.14, 6.5), pos: new THREE.Vector3(px, y + 0.07, pz) });
-      for (let r = 0; r < 4; r++) {
-        this._allGrass.push({ geo: new THREE.BoxGeometry(0.38, 0.28, 5.9), pos: new THREE.Vector3(px - 1.5 + r * 1.0, y + 0.2, pz) });
-      }
-    }
-  }
-
-  _buildCookingArea(x, z) {
-    const y = this.terrain.heightAt(x, z);
-    const ringGeo = new THREE.TorusGeometry(0.9, 0.17, 6, 12);
+    // Central fire pit at (0, 0)
+    const fy = this.terrain.heightAt(0, 0);
+    const ringGeo = new THREE.TorusGeometry(0.85, 0.16, 6, 12);
     ringGeo.rotateX(Math.PI / 2);
-    const stones = new THREE.Mesh(ringGeo, this._matDark);
-    stones.position.set(x, y + 0.17, z);
-    stones.receiveShadow = true;
-    this.game.scene.add(stones);
-    const emberGeo = new THREE.CircleGeometry(0.6, 10);
-    emberGeo.rotateX(-Math.PI / 2);
-    const embers = new THREE.Mesh(emberGeo, new THREE.MeshBasicMaterial({ color: 0xff7722 }));
-    embers.position.set(x, y + 0.1, z);
+    this._allDark.push({ geo: ringGeo, pos: new THREE.Vector3(0, fy + 0.16, 0) });
+    const emberGeo = new THREE.CircleGeometry(0.55, 10); emberGeo.rotateX(-Math.PI / 2);
+    const embers = new THREE.Mesh(emberGeo, this._matFire);
+    embers.position.set(0, fy + 0.09, 0);
     this.game.scene.add(embers);
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.33, 0.42, 8), this._matDark);
-    pot.position.set(x, y + 0.38, z);
-    pot.castShadow = true;
-    this.game.scene.add(pot);
     const fireLight = new THREE.PointLight(0xff8833, 1.4, 12, 2);
-    fireLight.position.set(x, y + 1.05, z);
+    fireLight.position.set(0, fy + 1.05, 0);
     this.game.scene.add(fireLight);
     this._fires.push({ light: fireLight, embers });
-    if (this.collisions) this.collisions.addObstacle(x, z, 1.2);
+    if (this.collisions) this.collisions.addObstacle(0, 0, 1.2);
+
+    // Two benches around square
+    for (const [bx, bz, br] of [[-8, 5, 0.6], [8, -6, -0.6]]) {
+      const by = this.terrain.heightAt(bx, bz);
+      this._allWood.push({ geo: new THREE.BoxGeometry(2.2, 0.12, 0.5), pos: new THREE.Vector3(bx, by + 0.4, bz), rotY: br });
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.08, 0.4, 6), pos: new THREE.Vector3(bx - 0.9, by + 0.2, bz), rotY: br });
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.08, 0.4, 6), pos: new THREE.Vector3(bx + 0.9, by + 0.2, bz), rotY: br });
+    }
+  }
+
+  // === MAIN SOUTH ENTRANCE GATE ===
+  _buildEntranceGate() {
+    const x = this.POS.entrance.x, z = this.POS.entrance.z;
+    const y = this.terrain.heightAt(x, z);
+    const postGeo = new THREE.CylinderGeometry(0.4, 0.45, 6.4, 8);
+    this._allWood.push({ geo: postGeo, pos: new THREE.Vector3(x - 3.2, y + 3.2, z) });
+    this._allWood.push({ geo: postGeo, pos: new THREE.Vector3(x + 3.2, y + 3.2, z) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(7.6, 0.5, 0.5), pos: new THREE.Vector3(x, y + 6.1, z) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(6.6, 0.35, 0.35), pos: new THREE.Vector3(x, y + 5.4, z) });
+    // Sign board on top
+    this._allWood.push({ geo: new THREE.BoxGeometry(3.0, 0.9, 0.15), pos: new THREE.Vector3(x, y + 6.9, z) });
+    // Low fence wings
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 5; k++) {
+        const fx = x + side * (4.4 + k * 1.5);
+        this._allWood.push({ geo: new THREE.CylinderGeometry(0.09, 0.11, 1.3, 5), pos: new THREE.Vector3(fx, y + 0.65, z) });
+      }
+      this._allWood.push({ geo: new THREE.BoxGeometry(7.0, 0.14, 0.14), pos: new THREE.Vector3(x + side * 7.4, y + 1.0, z) });
+    }
+    if (this.collisions) {
+      this.collisions.addObstacle(x - 3.2, z, 0.5);
+      this.collisions.addObstacle(x + 3.2, z, 0.5);
+    }
+  }
+
+  // === NORTHERN EXIT TO GOLDEN SAVANNAH ===
+  _buildNorthernExit() {
+    const x = this.POS.northExit.x, z = this.POS.northExit.z;
+    const y = this.terrain.heightAt(x, z);
+    const postGeo = new THREE.CylinderGeometry(0.35, 0.4, 5.6, 8);
+    this._allWood.push({ geo: postGeo, pos: new THREE.Vector3(x - 2.8, y + 2.8, z) });
+    this._allWood.push({ geo: postGeo, pos: new THREE.Vector3(x + 2.8, y + 2.8, z) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(6.6, 0.45, 0.45), pos: new THREE.Vector3(x, y + 5.4, z) });
+    if (this.collisions) {
+      this.collisions.addObstacle(x - 2.8, z, 0.45);
+      this.collisions.addObstacle(x + 2.8, z, 0.45);
+    }
+  }
+
+  // === BLACKSMITH (forge + chimney, substantial) ===
+  _buildBlacksmith(x, z) {
+    const y = this.terrain.heightAt(x, z);
+    // Main open-sided workshop: 4 thick corner posts + roof
+    for (const [dx, dz] of [[-2.5,-2.5],[2.5,-2.5],[-2.5,2.5],[2.5,2.5]]) {
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.22, 0.26, 3.8, 8), pos: new THREE.Vector3(x + dx, y + 1.9, z + dz) });
+    }
+    this._allThatch.push({ geo: new THREE.BoxGeometry(6.6, 0.4, 6.6), pos: new THREE.Vector3(x, y + 4.0, z) });
+    // Low mud walls on 3 sides (open front facing center)
+    this._allMud.push({ geo: new THREE.BoxGeometry(5.4, 1.8, 0.35), pos: new THREE.Vector3(x, y + 0.9, z - 2.5) });
+    this._allMud.push({ geo: new THREE.BoxGeometry(0.35, 1.8, 5.4), pos: new THREE.Vector3(x - 2.5, y + 0.9, z) });
+    this._allMud.push({ geo: new THREE.BoxGeometry(0.35, 1.8, 5.4), pos: new THREE.Vector3(x + 2.5, y + 0.9, z) });
+    // Forge block + chimney
+    this._allMud.push({ geo: new THREE.BoxGeometry(2.0, 1.2, 1.6), pos: new THREE.Vector3(x - 0.8, y + 0.6, z - 1.4) });
+    this._allMud.push({ geo: new THREE.BoxGeometry(0.9, 4.5, 0.9), pos: new THREE.Vector3(x - 0.8, y + 2.25, z - 1.6) });
+    // Anvil
+    this._allDark.push({ geo: new THREE.BoxGeometry(0.9, 0.55, 0.55), pos: new THREE.Vector3(x + 1.4, y + 0.95, z + 1.0) });
+    // Forge light
+    const forgeLight = new THREE.PointLight(0xff6633, 1.2, 10, 2);
+    forgeLight.position.set(x - 0.8, y + 1.6, z - 1.4);
+    this.game.scene.add(forgeLight);
+    this._fires.push({ light: forgeLight, embers: null });
+    if (this.collisions) this.collisions.addObstacle(x, z, 3.2);
+  }
+
+  // === ALCHEMIST / POTION SHOP ===
+  _buildAlchemist(x, z) {
+    const y = this.terrain.heightAt(x, z);
+    // Round-ish hut body
+    this._allMud.push({ geo: new THREE.CylinderGeometry(2.3, 2.6, 3.1, 12), pos: new THREE.Vector3(x, y + 1.55, z) });
+    this._allThatch.push({ geo: new THREE.ConeGeometry(3.3, 2.0, 12), pos: new THREE.Vector3(x, y + 4.1, z) });
+    // Door facing center (west)
+    const dx = -x, dz = -z, len = Math.hypot(dx, dz) || 1;
+    const nx = dx / len, nz = dz / len;
+    this._allDark.push({ geo: new THREE.BoxGeometry(0.9, 1.7, 0.15), pos: new THREE.Vector3(x + nx * 2.45, y + 0.9, z + nz * 2.45), rotY: Math.atan2(nx, nz) });
+    // Glowing window
+    this._allWindow.push({ geo: new THREE.BoxGeometry(0.6, 0.7, 0.1), pos: new THREE.Vector3(x + nx * 2.4, y + 2.1, z + nz * 2.4), rotY: Math.atan2(nx, nz) });
+    // Herb drying rack outside
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.06, 0.08, 2.0, 5), pos: new THREE.Vector3(x + 3.6, y + 1.0, z + 0.8) });
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.06, 0.08, 2.0, 5), pos: new THREE.Vector3(x + 3.6, y + 1.0, z - 0.8) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(0.1, 0.1, 1.8), pos: new THREE.Vector3(x + 3.6, y + 1.9, z) });
+    if (this.collisions) this.collisions.addObstacle(x, z, 2.8);
+  }
+
+  // === GENERAL TRADER ===
+  _buildGeneralTrader(x, z) {
+    const y = this.terrain.heightAt(x, z);
+    // Rectangular mud shop with flat thatched roof
+    this._allMud.push({ geo: new THREE.BoxGeometry(4.8, 2.8, 3.8), pos: new THREE.Vector3(x, y + 1.4, z) });
+    this._allThatch.push({ geo: new THREE.BoxGeometry(5.6, 0.35, 4.6), pos: new THREE.Vector3(x, y + 3.05, z) });
+    // Front awning toward center
+    this._allThatch.push({ geo: new THREE.BoxGeometry(5.0, 0.22, 1.8), pos: new THREE.Vector3(x + 2.8, y + 2.4, z + 2.2) });
+    for (const [dx, dz] of [[2.2, 1.4], [3.4, 1.4], [2.2, 3.0], [3.4, 3.0]]) {
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.4, 5), pos: new THREE.Vector3(x + dx, y + 1.2, z + dz) });
+    }
+    // Window + door
+    this._allWindow.push({ geo: new THREE.BoxGeometry(0.6, 0.65, 0.1), pos: new THREE.Vector3(x + 2.45, y + 1.8, z - 0.6) });
+    this._allDark.push({ geo: new THREE.BoxGeometry(0.9, 1.6, 0.12), pos: new THREE.Vector3(x + 2.45, y + 0.8, z + 0.7) });
+    if (this.collisions) this.collisions.addObstacle(x, z, 3.0);
+  }
+
+  // === FOOD MERCHANT ===
+  _buildFoodMerchant(x, z) {
+    const y = this.terrain.heightAt(x, z);
+    // Round hut with larger canopy
+    this._allMud.push({ geo: new THREE.CylinderGeometry(2.1, 2.4, 2.8, 12), pos: new THREE.Vector3(x, y + 1.4, z) });
+    this._allThatch.push({ geo: new THREE.ConeGeometry(3.1, 1.9, 12), pos: new THREE.Vector3(x, y + 3.75, z) });
+    // Cooking stall awning outside
+    for (const [dx, dz] of [[-3.2, -1.0], [-3.2, 1.0], [-4.6, -1.0], [-4.6, 1.0]]) {
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.1, 5), pos: new THREE.Vector3(x + dx, y + 1.05, z + dz) });
+    }
+    this._allThatch.push({ geo: new THREE.BoxGeometry(2.0, 0.2, 2.6), pos: new THREE.Vector3(x - 3.9, y + 2.2, z) });
+    // Door facing center (west)
+    const dx = -x, dz = -z, len = Math.hypot(dx, dz) || 1;
+    const nx = dx / len, nz = dz / len;
+    this._allDark.push({ geo: new THREE.BoxGeometry(0.85, 1.6, 0.12), pos: new THREE.Vector3(x + nx * 2.2, y + 0.8, z + nz * 2.2), rotY: Math.atan2(nx, nz) });
+    this._allWindow.push({ geo: new THREE.BoxGeometry(0.55, 0.6, 0.1), pos: new THREE.Vector3(x + nx * 2.2, y + 1.95, z + nz * 2.2), rotY: Math.atan2(nx, nz) });
+    if (this.collisions) this.collisions.addObstacle(x, z, 2.6);
+  }
+
+  // === QUEST HALL / ELDER'S COMPOUND (largest, most distinctive) ===
+  _buildQuestHall(x, z) {
+    const y = this.terrain.heightAt(x, z);
+    // Main long hall with pitched thatch roof (Yoruba obi style)
+    this._allMud.push({ geo: new THREE.BoxGeometry(8.5, 3.6, 5.5), pos: new THREE.Vector3(x, y + 1.8, z) });
+    this._allThatch.push({ geo: new THREE.BoxGeometry(9.4, 0.45, 3.6), pos: new THREE.Vector3(x, y + 4.15, z - 1.6) });
+    this._allThatch.push({ geo: new THREE.BoxGeometry(9.4, 0.45, 3.6), pos: new THREE.Vector3(x, y + 4.15, z + 1.6) });
+    // Veranda posts facing south (toward center)
+    for (const px of [-3.6, -1.8, 0, 1.8, 3.6]) {
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.16, 0.18, 3.6, 6), pos: new THREE.Vector3(x + px, y + 1.8, z - 3.3) });
+    }
+    // 3 large glowing windows
+    for (const wx of [-2.4, 0, 2.4]) {
+      this._allWindow.push({ geo: new THREE.BoxGeometry(0.85, 1.0, 0.12), pos: new THREE.Vector3(x + wx, y + 2.1, z - 2.85) });
+    }
+    // Low compound wall with south gate gap
+    const segs = 14, r = 7.2;
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      if (Math.abs(a - Math.PI * 0.5) < 0.45) continue; // gap facing center (south)
+      const wxs = x + Math.cos(a) * r, wzs = z + Math.sin(a) * r;
+      this._allMud.push({ geo: new THREE.BoxGeometry(1.4, 1.1, 0.4), pos: new THREE.Vector3(wxs, y + 0.55, wzs), rotY: -a + Math.PI / 2 });
+    }
+    if (this.collisions) this.collisions.addObstacle(x, z, 5.0);
+  }
+
+  // === TRAINING GROUND ===
+  _buildTrainingGround(x, z) {
+    const y = this.terrain.heightAt(x, z);
+    // 3 wooden training dummies (posts with crossbars)
+    for (let i = 0; i < 3; i++) {
+      const dx = x + (i - 1) * 4.2;
+      const dz = z;
+      const dy = this.terrain.heightAt(dx, dz);
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.14, 0.16, 2.4, 6), pos: new THREE.Vector3(dx, dy + 1.2, dz) });
+      this._allWood.push({ geo: new THREE.BoxGeometry(1.6, 0.14, 0.14), pos: new THREE.Vector3(dx, dy + 1.7, dz) });
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.5, 0.5, 0.25, 8), pos: new THREE.Vector3(dx, dy + 2.35, dz) });
+      if (this.collisions) this.collisions.addObstacle(dx, dz, 0.7);
+    }
+    // Weapon rack
+    const ry = y;
+    this._allWood.push({ geo: new THREE.BoxGeometry(3.0, 0.12, 0.12), pos: new THREE.Vector3(x, ry + 1.6, z - 4) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(3.0, 0.12, 0.12), pos: new THREE.Vector3(x, ry + 0.9, z - 4) });
+    for (const px of [-1.4, 1.4]) {
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.1, 0.12, 1.8, 5), pos: new THREE.Vector3(x + px, ry + 0.9, z - 4) });
+    }
+    // Dirt circle for the training area
+    const disc = new THREE.CircleGeometry(8.5, 24);
+    disc.rotateX(-Math.PI / 2);
+    this._allMud.push({ geo: disc, pos: new THREE.Vector3(x, y + 0.05, z) });
   }
 
   _buildGrassEdges() {
-    // Outer rim only — keep tris low
-    const rOuter = 40;
+    // Light grass around the outer rim only
     for (let i = 0; i < 60; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const r = rOuter + (Math.random() - 0.5) * 8;
+      const r = 68 + (Math.random() - 0.5) * 14;
       const x = Math.cos(angle) * r;
       const z = Math.sin(angle) * r;
       const y = this.terrain.heightAt(x, z);
@@ -460,7 +591,7 @@ export class VillageSystem {
   update(_delta, elapsed) {
     for (const f of this._fires) {
       const flicker = 1.0 + Math.sin(elapsed * 9.0) * 0.15 + Math.sin(elapsed * 17.0) * 0.08;
-      f.light.intensity = (f.embers ? 1.4 : 0.9) * flicker;
+      f.light.intensity = (f.embers ? 1.4 : 1.0) * flicker;
     }
   }
 }
