@@ -3,9 +3,8 @@ import { ZONES } from '../config/zonesConfig.js';
 import { TerrainTextures } from './TerrainTextures.js';
 
 /**
- * TerrainSystem — procedural 200x200 terrain with laterite soil PBR
- * (color + normal + roughness maps generated procedurally, 0 KB download),
- * flattened village core (radius 40m), rolling hills outside.
+ * TerrainSystem — procedural 200x200 terrain with laterite soil texture
+ * (color map only for FPS), flattened village core (radius 40m), rolling hills outside.
  */
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -49,13 +48,11 @@ export class TerrainSystem {
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
 
+    // Color map only — no normal/roughness to protect FPS
     const mat = new THREE.MeshStandardMaterial({
       map: this._lateriteTex.color,
-      normalMap: this._lateriteTex.normal,
-      roughnessMap: this._lateriteTex.roughness,
       roughness: 0.95,
       metalness: 0.0,
-      normalScale: new THREE.Vector2(0.6, 0.6),
     });
 
     this.mesh = new THREE.Mesh(geo, mat);
