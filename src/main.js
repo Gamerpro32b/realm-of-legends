@@ -7,6 +7,7 @@ import { TerrainSystem } from './world/Terrain.js';
 import { TreeSystem } from './world/Trees.js';
 import { RockSystem } from './world/Rocks.js';
 import { GrassSystem } from './world/Grass.js';
+import { VillageSystem } from './world/Village.js';
 import { BirdSystem } from './world/Birds.js';
 import { WeatherSystem } from './world/Weather.js';
 import { AmbientParticles } from './world/AmbientParticles.js';
@@ -114,6 +115,8 @@ const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisi
   playerRadius: 0.5,
 });
 game.addSystem(playerSystem);
+
+let villageSystem = null;
 
 // Weather toggle button
 const weatherBtn = document.createElement('button');
@@ -321,39 +324,37 @@ window.__save = saveManager;
 (async () => {
   await zoneSystem.init();
 
+  // Apply starting village terrain colors/height from zone.json
+  const startZone = zoneSystem.getZoneById('starting_village') || zoneSystem.zones[0];
+  if (startZone && startZone.config) {
+    terrainSystem.setZoneTerrain(startZone.config.terrain);
+    terrainSystem.rebuildAt(startZone.x, startZone.z);
+  }
+
+  // Build village buildings/props from zone.json
+  if (startZone && startZone.config) {
+    villageSystem = new VillageSystem(game, terrainSystem, collisionsSystem, startZone.config);
+    villageSystem.load();
+    game.addSystem(villageSystem);
+  }
+
+  // Start player near village center so you see the village immediately
+  playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
+
   game.start();
 
   const data = await saveManager.load();
-  if (!data) return;
-
-  console.log('[SaveManager] Restoring save:', data);
-
-  if (data.zoneId) {
-    const savedZone = zoneSystem.getZoneById(data.zoneId);
-    if (savedZone) {
-      zoneSystem.currentZone = savedZone;
-      zoneSystem.showZoneBanner(savedZone);
-      if (savedZone.config && savedZone.config.terrain) {
-        terrainSystem.setZoneTerrain(savedZone.config.terrain);
-        terrainSystem.rebuildAt(savedZone.x, savedZone.z);
-      }
+  if (data && data.zoneId === 'starting_village' &&
+      typeof data.playerX === 'number' &&
+      Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
+    console.log('[SaveManager] Restoring save:', data);
+    playerSystem.position.x = data.playerX;
+    playerSystem.position.z = data.playerZ;
+    playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
+    if (data.weather) {
+      weatherSystem.setWeather(data.weather);
+      weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1);
     }
-  }
-
-  if (typeof data.playerX === 'number' && typeof data.playerZ === 'number') {
-    const tx = data.playerX;
-    const tz = data.playerZ;
-    playerSystem.position.x = tx;
-    playerSystem.position.z = tz;
-    playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
-  }
-
-  if (data.weather) {
-    weatherSystem.setWeather(data.weather);
-    weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1);
-  }
-
-  if (typeof data.hour === 'number') {
-    timeSystem.setHour(data.hour);
+    if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
   }
 })();
