@@ -4,7 +4,7 @@ import { makeCheapTree } from './LODHelper.js';
 
 /**
  * TreeSystem — LOD-based instanced trees with real instance culling.
- * LOD0 (near): full CommonTree_1 GLB mesh — scaled up to match LOD1 size
+ * LOD0 (near): full CommonTree_1 GLB mesh — auto-scaled so its height matches LOD1
  * LOD1 (mid):  cheap 3-cone pine tree
  * Beyond lod1Dist: GPU doesn't draw them at all (inst.count trick)
  */
@@ -32,6 +32,8 @@ export class TreeSystem {
     this._lod1Instances = [];
     this._cullTimer = 0;
     this._dummy = new THREE.Object3D();
+    this._lod0Height = 1;
+    this._lod1Height = 1;
   }
 
   async load() {
@@ -39,13 +41,7 @@ export class TreeSystem {
       const gltf = await assetManager.load(this.modelPath);
       this.template = gltf.scene;
 
-      // === FIX: scale LOD0 to match LOD1 size ===
-      // The Quaternius tree GLB has a tiny bbox (~0.02 units).
-      // The cheap LOD1 tree (makeCheapTree) is ~6 units tall.
-      // Scale LOD0 up so it visually matches LOD1 when approaching.
-      this.template.scale.setScalar(100);
       this.template.updateMatrixWorld(true);
-
       this.template.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
@@ -53,6 +49,22 @@ export class TreeSystem {
           o.material = o.material.clone();
         }
       });
+
+      // === Measure real heights of both LODs ===
+      this._lod0Height = this._measureHeight(this.template);
+      const cheap = makeCheapTree();
+      cheap.updateMatrixWorld(true);
+      this._lod1Height = this._measureHeight(cheap);
+
+      // === Bake a scale into LOD0 geometry so its height === LOD1 height ===
+      this._lod0BakeScale = this._lod1Height / this._lod0Height;
+
+      console.log(
+        `[TreeSystem] LOD0 height=${this._lod0Height.toFixed(2)}, ` +
+        `LOD1 height=${this._lod1Height.toFixed(2)}, ` +
+        `bake scale=${this._lod0BakeScale.toFixed(3)}`
+      );
+
       this._generatePlacements();
       this._buildLOD0();
       this._buildLOD1();
@@ -61,6 +73,13 @@ export class TreeSystem {
     } catch (err) {
       console.error('[TreeSystem] Failed:', this.modelPath, err);
     }
+  }
+
+  _measureHeight(root) {
+    const box = new THREE.Box3().setFromObject(root);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    return size.y || 1;
   }
 
   _generatePlacements() {
@@ -90,10 +109,17 @@ export class TreeSystem {
     if (meshes.length === 0) return;
 
     for (const mesh of meshes) {
-      // Bake the template's scale into a cloned geometry so the InstancedMesh
-      // doesn't fight with the instance matrix scale.
       const geo = mesh.geometry.clone();
+      // Bake the mesh's world transform (includes the GLB's own root scale)
       geo.applyMatrix4(mesh.matrixWorld);
+      // Bake the height-matching scale so LOD0 height === LOD1 height
+      geo.applyMatrix4(new THREE.Matrix4().makeScale(
+        this._lod0BakeScale,
+        this._lod0BakeScale,
+        this._lod0BakeScale
+      ));
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
 
       const inst = new THREE.InstancedMesh(geo, mesh.material, this._placements.length);
       inst.castShadow = true;
@@ -113,9 +139,12 @@ export class TreeSystem {
     if (parts.length === 0) return;
 
     for (const part of parts) {
-      part.geometry = part.geometry.clone();
-      part.geometry.applyMatrix4(part.matrixWorld);
-      const inst = new THREE.InstancedMesh(part.geometry, part.material, this._placements.length);
+      const geo = part.geometry.clone();
+      geo.applyMatrix4(part.matrixWorld);
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      const inst = new THREE.InstancedMesh(geo, part.material, this._placements.length);
       inst.castShadow = false;
       inst.receiveShadow = true;
       inst.frustumCulled = false;
