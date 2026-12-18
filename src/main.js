@@ -334,7 +334,7 @@ window.__save = saveManager;
   // Build village buildings/props from zone.json
   if (startZone && startZone.config) {
     villageSystem = new VillageSystem(game, terrainSystem, collisionsSystem, startZone.config);
-    villageSystem.load();
+    await villageSystem.load();
     game.addSystem(villageSystem);
   }
 
