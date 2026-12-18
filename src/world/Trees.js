@@ -4,7 +4,7 @@ import { makeCheapTree } from './LODHelper.js';
 
 /**
  * TreeSystem — LOD-based instanced trees with real instance culling.
- * LOD0 (near): full CommonTree_1 GLTF mesh
+ * LOD0 (near): full CommonTree_1 GLB mesh — scaled up to match LOD1 size
  * LOD1 (mid):  cheap 3-cone pine tree
  * Beyond lod1Dist: GPU doesn't draw them at all (inst.count trick)
  */
@@ -38,6 +38,14 @@ export class TreeSystem {
     try {
       const gltf = await assetManager.load(this.modelPath);
       this.template = gltf.scene;
+
+      // === FIX: scale LOD0 to match LOD1 size ===
+      // The Quaternius tree GLB has a tiny bbox (~0.02 units).
+      // The cheap LOD1 tree (makeCheapTree) is ~6 units tall.
+      // Scale LOD0 up so it visually matches LOD1 when approaching.
+      this.template.scale.setScalar(100);
+      this.template.updateMatrixWorld(true);
+
       this.template.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
@@ -82,11 +90,16 @@ export class TreeSystem {
     if (meshes.length === 0) return;
 
     for (const mesh of meshes) {
-      const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, this._placements.length);
+      // Bake the template's scale into a cloned geometry so the InstancedMesh
+      // doesn't fight with the instance matrix scale.
+      const geo = mesh.geometry.clone();
+      geo.applyMatrix4(mesh.matrixWorld);
+
+      const inst = new THREE.InstancedMesh(geo, mesh.material, this._placements.length);
       inst.castShadow = true;
       inst.receiveShadow = true;
       inst.frustumCulled = false;
-      inst.count = 0;   // start with 0 — culling fills in
+      inst.count = 0;
       this.game.scene.add(inst);
       this._lod0Instances.push(inst);
     }
