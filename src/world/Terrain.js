@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { ZONES } from '../config/zonesConfig.js';
+import { TerrainTextures } from './TerrainTextures.js';
 
 /**
- * TerrainSystem — procedural 200x200 terrain with laterite soil texture,
+ * TerrainSystem — procedural 200x200 terrain with laterite soil PBR
+ * (color + normal + roughness maps generated procedurally, 0 KB download),
  * flattened village core (radius 40m), rolling hills outside.
  */
 export class TerrainSystem {
@@ -24,102 +26,10 @@ export class TerrainSystem {
     this.villageRadius = 40;
     this.villageFlatY  = 2.5;
 
+    this._lateriteTex = TerrainTextures.laterite();
+
     this.mesh = null;
-    this._tex = this._makeSoilTexture();
     this._build();
-  }
-
-  _makeSoilTexture() {
-    const s = 512;
-    const c = document.createElement('canvas');
-    c.width = c.height = s;
-    const ctx = c.getContext('2d');
-
-    // Slightly brighter warm reddish-brown laterite
-    ctx.fillStyle = '#8a5430';
-    ctx.fillRect(0, 0, s, s);
-
-    // Broad colour variation
-    for (let i = 0; i < 60; i++) {
-      const x = Math.random() * s;
-      const y = Math.random() * s;
-      const r = 40 + Math.random() * 90;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      const dark = Math.random() < 0.4;
-      const col = dark
-        ? 'rgba(85,45,20,0.22)'
-        : 'rgba(190,130,80,0.20)';
-      g.addColorStop(0, col);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Subtle horizontal compacted bands
-    for (let i = 0; i < 300; i++) {
-      const x = Math.random() * s;
-      const y = Math.random() * s;
-      const w = 20 + Math.random() * 60;
-      const h = 1 + Math.random() * 2;
-      ctx.fillStyle = `rgba(${110 + Math.random()*70}, ${70 + Math.random()*40}, ${35 + Math.random()*25}, 0.13)`;
-      ctx.fillRect(x, y, w, h);
-    }
-
-    // Fine grain speckles
-    for (let i = 0; i < 4000; i++) {
-      const x = Math.random() * s;
-      const y = Math.random() * s;
-      const r = Math.random() * 1.4;
-      const bright = Math.random() < 0.5;
-      ctx.fillStyle = bright
-        ? `rgba(${200 + Math.random()*40}, ${150 + Math.random()*40}, ${90 + Math.random()*30}, 0.5)`
-        : `rgba(${40 + Math.random()*30}, ${20 + Math.random()*20}, ${10 + Math.random()*10}, 0.55)`;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Darker damp patches
-    for (let i = 0; i < 12; i++) {
-      const x = Math.random() * s;
-      const y = Math.random() * s;
-      const r = 25 + Math.random() * 60;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, 'rgba(55,30,14,0.32)');
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Compacted dirt paths (N/S/E/W from center)
-    const center = s / 2;
-    ctx.strokeStyle = 'rgba(155, 105, 60, 0.65)';
-    ctx.lineWidth = 30;
-    ctx.lineCap = 'round';
-
-    ctx.beginPath(); ctx.moveTo(center, center); ctx.lineTo(center, s); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(center, center); ctx.lineTo(center, 0); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(center, center); ctx.lineTo(s, center); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(center, center); ctx.lineTo(0, center); ctx.stroke();
-
-    // Cart track lines along paths
-    ctx.strokeStyle = 'rgba(100, 60, 30, 0.55)';
-    ctx.lineWidth = 3;
-    for (const offset of [-8, 8]) {
-      ctx.beginPath(); ctx.moveTo(center + offset, center); ctx.lineTo(center + offset, s); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(center, center + offset); ctx.lineTo(s, center + offset); ctx.stroke();
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(20, 20);
-    tex.anisotropy = 4;
-    tex.needsUpdate = true;
-    return tex;
   }
 
   _build() {
@@ -140,9 +50,12 @@ export class TerrainSystem {
     geo.computeBoundingSphere();
 
     const mat = new THREE.MeshStandardMaterial({
-      map: this._tex,
-      roughness: 0.92,
+      map: this._lateriteTex.color,
+      normalMap: this._lateriteTex.normal,
+      roughnessMap: this._lateriteTex.roughness,
+      roughness: 0.95,
       metalness: 0.0,
+      normalScale: new THREE.Vector2(0.6, 0.6),
     });
 
     this.mesh = new THREE.Mesh(geo, mat);
