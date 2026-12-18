@@ -318,10 +318,11 @@ window.__zones = zoneSystem;
 window.__chunks = chunkManager;
 window.__save = saveManager;
 
-game.start();
-
-// Load saved data on startup and restore position / zone / weather
 (async () => {
+  await zoneSystem.init();
+
+  game.start();
+
   const data = await saveManager.load();
   if (!data) return;
 

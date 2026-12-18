@@ -1,34 +1,54 @@
-import { ZONES, ZONE_ORDER } from '../config/zonesConfig.js';
+import { ZoneLoader } from './ZoneLoader.js';
 
 /**
- * ZoneSystem — uses central zonesConfig.js for all zone data.
+ * ZoneSystem — loads zone metadata from public/assets/zones/<id>/zone.json.
  * Keeps safe playable patch size (190x190) until chunk streaming is added.
  */
 export class ZoneSystem {
   constructor(game, options = {}) {
     this.game = game;
+    this.loader = new ZoneLoader('/assets/zones');
 
-    // Build zone list from config
-    this.zones = ZONE_ORDER.map((id) => {
-      const z = ZONES[id];
-      return {
-        id: z.id,
-        name: z.name,
-        x: z.spawn.x,
-        z: z.spawn.z,
-        width: z.playablePatch.width,
-        depth: z.playablePatch.depth,
-        climate: z.climate,
-        allowedWeather: z.allowedWeather,
-        config: z,
-      };
-    });
+    this.zoneIds = [
+      'starting_village',
+      'golden_savannah',
+      'ancient_rainforest',
+      'great_riverlands',
+    ];
 
+    this.zones = [];
     this.currentZone = null;
     this._player = null;
     this._uiEl = null;
     this._uiTimer = 0;
+    this._ready = false;
     this._createUI();
+  }
+
+  async init() {
+    const loaded = [];
+    for (const id of this.zoneIds) {
+      const json = await this.loader.loadZone(id);
+      if (json) loaded.push(json);
+    }
+    this.zones = loaded.map((z) => ({
+      id: z.id,
+      name: z.name,
+      x: z.spawn.x,
+      z: z.spawn.z,
+      width: z.playablePatch.width,
+      depth: z.playablePatch.depth,
+      climate: z.climate,
+      allowedWeather: z.allowedWeather,
+      config: z,
+    }));
+
+    if (this.zones.length > 0 && !this.currentZone) {
+      this.currentZone = this.zones[0];
+      this._showZoneName(this.currentZone.name);
+    }
+    this._ready = true;
+    console.log('[ZoneSystem] Zones ready:', this.zones.length);
   }
 
   _createUI() {
@@ -67,7 +87,7 @@ export class ZoneSystem {
       if (!this._player) return;
     }
 
-    if (!this.currentZone) {
+    if (!this.currentZone && this.zones.length > 0) {
       this.currentZone = this.zones[0];
       this._showZoneName(this.currentZone.name);
     }
