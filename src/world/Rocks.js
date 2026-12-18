@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 
+/**
+ * RockSystem — instanced rocks with meshopt dequantization and chunk recentering.
+ */
 export class RockSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
@@ -13,9 +16,11 @@ export class RockSystem {
 
     this.collisionRadius = options.collisionRadius ?? 0.8;
     this.collisions = options.collisions ?? null;
-
     this.cullDistance = options.cullDistance ?? 20;
     this.cullInterval = options.cullInterval ?? 0.25;
+
+    this.centerX = 0;
+    this.centerZ = 0;
 
     this.template = null;
     this._placements = [];
@@ -28,6 +33,7 @@ export class RockSystem {
     try {
       const gltf = await assetManager.load(this.modelPath);
       this.template = gltf.scene;
+      this.template.updateMatrixWorld(true);
       this.template.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
@@ -35,21 +41,60 @@ export class RockSystem {
           o.material = o.material.clone();
         }
       });
-      this._generatePlacements();
+
+      this._generatePlacements(this.centerX, this.centerZ);
       this._buildInstances();
       this._registerCollisions();
       this._applyCulling();
     } catch (err) {
-      console.error('[RockSystem] Failed:', this.modelPath, err);
+      console.error('[RockSystem] Failed:', err);
     }
   }
 
-  _generatePlacements() {
+  _dequantGeo(geo) {
+    const g = geo.clone();
+    const pos = g.getAttribute('position');
+    if (pos && pos.normalized) {
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        arr[i*3+0] = pos.getX(i);
+        arr[i*3+1] = pos.getY(i);
+        arr[i*3+2] = pos.getZ(i);
+      }
+      g.setAttribute('position', new THREE.BufferAttribute(arr, 3, false));
+    }
+    const nrm = g.getAttribute('normal');
+    if (nrm && nrm.normalized) {
+      const arr = new Float32Array(nrm.count * 3);
+      for (let i = 0; i < nrm.count; i++) {
+        arr[i*3+0] = nrm.getX(i);
+        arr[i*3+1] = nrm.getY(i);
+        arr[i*3+2] = nrm.getZ(i);
+      }
+      g.setAttribute('normal', new THREE.BufferAttribute(arr, 3, false));
+    }
+    for (const name of ['uv', 'uv2', 'color']) {
+      const a = g.getAttribute(name);
+      if (a && a.normalized) {
+        const itemSize = a.itemSize;
+        const arr = new Float32Array(a.count * itemSize);
+        for (let i = 0; i < a.count; i++) {
+          for (let k = 0; k < itemSize; k++) {
+            arr[i * itemSize + k] = a.getComponent(i, k);
+          }
+        }
+        g.setAttribute(name, new THREE.BufferAttribute(arr, itemSize, false));
+      }
+    }
+    return g;
+  }
+
+  _generatePlacements(cx, cz) {
     const places = [];
     const tries = this.count * 8;
     for (let i = 0; i < tries && places.length < this.count; i++) {
-      const x = (Math.random() - 0.5) * this.areaSize;
-      const z = (Math.random() - 0.5) * this.areaSize;
+      const x = cx + (Math.random() - 0.5) * this.areaSize;
+      const z = cz + (Math.random() - 0.5) * this.areaSize;
       let ok = true;
       for (const p of places) {
         const dx = p.x - x, dz = p.z - z;
@@ -57,7 +102,7 @@ export class RockSystem {
       }
       if (!ok) continue;
       const y = this.terrain.heightAt(x, z);
-      const scale = 0.6 + Math.random() * 1.0;
+      const scale = 0.6 + Math.random() * 0.7;
       const rotY = Math.random() * Math.PI * 2;
       places.push({ x, y, z, scale, rotY });
     }
@@ -65,13 +110,17 @@ export class RockSystem {
   }
 
   _buildInstances() {
+    if (!this.template) return;
     const meshes = [];
-    this.template.updateMatrixWorld(true);
     this.template.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    if (meshes.length === 0) return;
 
     for (const mesh of meshes) {
-      const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, this._placements.length);
+      const geo = this._dequantGeo(mesh.geometry);
+      geo.applyMatrix4(mesh.matrixWorld);
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      const inst = new THREE.InstancedMesh(geo, mesh.material, this._placements.length);
       inst.castShadow = true;
       inst.receiveShadow = true;
       inst.frustumCulled = false;
@@ -90,7 +139,6 @@ export class RockSystem {
 
   _applyCulling() {
     if (this._instances.length === 0) return;
-
     const player = this.game.systems.find(s => s.position && s.input && s.constructor.name === 'PlayerSystem');
     const px = player ? player.position.x : 0;
     const pz = player ? player.position.z : 0;
@@ -106,7 +154,9 @@ export class RockSystem {
       this._dummy.rotation.set(0, p.rotY, 0);
       this._dummy.scale.setScalar(p.scale);
       this._dummy.updateMatrix();
-      for (const inst of this._instances) inst.setMatrixAt(n, this._dummy.matrix);
+      for (const inst of this._instances) {
+        inst.setMatrixAt(n, this._dummy.matrix);
+      }
       n++;
     }
 
@@ -116,7 +166,15 @@ export class RockSystem {
     }
   }
 
-  update(delta, _elapsed) {
+  recenterAt(cx, cz) {
+    this.centerX = cx;
+    this.centerZ = cz;
+    this._generatePlacements(cx, cz);
+    this._registerCollisions();
+    this._applyCulling();
+  }
+
+  update(delta) {
     this._cullTimer += delta;
     if (this._cullTimer >= this.cullInterval) {
       this._cullTimer = 0;

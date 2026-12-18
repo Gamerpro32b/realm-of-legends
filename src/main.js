@@ -11,6 +11,7 @@ import { BirdSystem } from './world/Birds.js';
 import { WeatherSystem } from './world/Weather.js';
 import { AmbientParticles } from './world/AmbientParticles.js';
 import { ZoneSystem } from './world/Zones.js';
+import { ChunkManager } from './world/ChunkManager.js';
 import { CollisionsSystem } from './world/Collisions.js';
 import { TimeSystem } from './world/Time.js';
 import { PlayerSystem } from './player/Player.js';
@@ -24,7 +25,7 @@ const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
 
 const timeSystem = new TimeSystem({
-  secondsPerMinute: 0.35,   // fast test speed; set to 1 for normal gameplay
+  secondsPerMinute: 0.35,
   startHour: 8,
 });
 game.addSystem(timeSystem);
@@ -110,6 +111,19 @@ const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisi
 });
 game.addSystem(playerSystem);
 
+// Chunk streaming manager (keeps 200x200 active around player, enables big zones)
+const chunkManager = new ChunkManager(game, {
+  terrain: terrainSystem,
+  trees: treeSystem,
+  rocks: rockSystem,
+  grass: grassSystem,
+  collisions: collisionsSystem,
+}, {
+  chunkSize: 200,
+  shiftThreshold: 45,
+});
+game.addSystem(chunkManager);
+
 const joystick = new VirtualJoystick();
 game.addSystem(joystick);
 
@@ -128,7 +142,7 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// Weather toggle button — zone-aware (skips weather not allowed in current zone)
+// Weather toggle button — zone-aware
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle';
 weatherBtn.textContent = 'Weather: Clear';
@@ -231,6 +245,7 @@ const debugSystem = {
       `time: ${timeStr}\n` +
       `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
       `zone: ${zoneSystem.zoneId}\n` +
+      `chunk: (${chunkManager.currentChunkX}, ${chunkManager.currentChunkZ})\n` +
       `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)}, snow ${weatherSystem.snowAmount.toFixed(2)})\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
@@ -243,5 +258,6 @@ game.addSystem(debugSystem);
 
 window.__weather = weatherSystem;
 window.__zones = zoneSystem;
+window.__chunks = chunkManager;
 
 game.start();

@@ -1,93 +1,128 @@
 import * as THREE from 'three';
 
 /**
- * TerrainSystem — procedural African savannah terrain.
- * Generates rolling hills and valleys using layered sine noise.
- * No textures — uses vertex colors for natural red-earth variation.
+ * TerrainSystem — procedural 200x200 terrain with red-earth vertex colors.
+ * Supports shifting the chunk center via rebuildAt(cx, cz) without leaking GPU memory.
  */
 export class TerrainSystem {
   constructor(game, options = {}) {
     this.game = game;
+    this.size = options.size ?? 200;
+    this.segments = options.segments ?? 128;
+    this.maxHeight = options.maxHeight ?? 12;
 
-    this.size         = options.size         ?? 200;   // terrain width/length (world units)
-    this.segments     = options.segments     ?? 128;   // mesh resolution
-    this.maxHeight    = options.maxHeight    ?? 12;    // tallest hill
-    this.hillScale    = options.hillScale    ?? 0.05;  // large hill frequency
-    this.detailScale  = options.detailScale  ?? 0.25;  // small bump frequency
+    this.centerX = options.centerX ?? 0;
+    this.centerZ = options.centerZ ?? 0;
 
-    this._buildMesh();
+    this.mesh = null;
+    this._build();
   }
 
-  /**
-   * Height function — returns Y for a given (x, z) coordinate.
-   * Also used by other systems (trees, rocks) to place objects on the ground.
-   */
-  heightAt(x, z) {
-    // Layered sine waves — gives smooth, natural-looking rolling hills.
-    const h1 = Math.sin(x * this.hillScale) * Math.cos(z * this.hillScale) * this.maxHeight * 0.5;
-    const h2 = Math.sin(x * this.hillScale * 2.3 + 1.7) * Math.cos(z * this.hillScale * 2.3 + 0.9) * this.maxHeight * 0.25;
-    const h3 = Math.sin(x * this.detailScale * 1.1) * Math.cos(z * this.detailScale * 1.1) * this.maxHeight * 0.08;
-    return h1 + h2 + h3;
-  }
-
-  _buildMesh() {
-    // Build the geometry — a flat grid we then "push up" using heightAt.
+  _build() {
     const geo = new THREE.PlaneGeometry(this.size, this.size, this.segments, this.segments);
-    geo.rotateX(-Math.PI / 2); // lay it flat on the XZ plane
+    geo.rotateX(-Math.PI / 2);
 
-    const positions = geo.attributes.position;
-    const colors = new Float32Array(positions.count * 3);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
 
-    // Two earth tones for color variation
-    const darkEarth  = new THREE.Color(0x6b3410);
-    const lightEarth = new THREE.Color(0xa06a3a);
-    const grassPatch = new THREE.Color(0x7a6a3a);
+    // Red-earth palette (African savannah soil)
+    const lowColor = new THREE.Color(0x6b3410);
+    const midColor = new THREE.Color(0x8b4513);
+    const highColor = new THREE.Color(0xa0522d);
+    const tempColor = new THREE.Color();
 
-    for (let i = 0; i < positions.count; i++) {
-      const x = positions.getX(i);
-      const z = positions.getZ(i);
-      const y = this.heightAt(x, z);
-      positions.setY(i, y);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) + this.centerX;
+      const z = pos.getZ(i) + this.centerZ;
+      const y = this._noiseHeight(x, z);
+      pos.setY(i, y);
 
-      // Color: mix red-earth tones based on height (higher = lighter/grassier)
-      const t = THREE.MathUtils.clamp((y / this.maxHeight + 0.5), 0, 1);
-      const earth = darkEarth.clone().lerp(lightEarth, t);
-
-      // Occasional grass-tinted patches on high ground
-      if (y > this.maxHeight * 0.35) {
-        const patch = Math.sin(x * 0.2) * Math.cos(z * 0.2);
-        if (patch > 0.5) {
-          earth.lerp(grassPatch, 0.4);
-        }
+      const t = THREE.MathUtils.clamp(y / this.maxHeight, 0, 1);
+      if (t < 0.5) {
+        tempColor.copy(lowColor).lerp(midColor, t * 2);
+      } else {
+        tempColor.copy(midColor).lerp(highColor, (t - 0.5) * 2);
       }
-
-      colors[i * 3]     = earth.r;
-      colors[i * 3 + 1] = earth.g;
-      colors[i * 3 + 2] = earth.b;
+      colors[i * 3 + 0] = tempColor.r;
+      colors[i * 3 + 1] = tempColor.g;
+      colors[i * 3 + 2] = tempColor.b;
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.95,
       metalness: 0.0,
-      flatShading: false,
     });
 
     this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.position.set(this.centerX, 0, this.centerZ);
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = false;
-
     this.game.scene.add(this.mesh);
   }
 
-  /**
-   * Called every frame by the Game loop.
-   * Static terrain — nothing to animate yet.
-   */
-  update(_delta, _elapsed) {
-    // Nothing to update yet.
+  /** Deterministic pseudo-noise height for any world x,z */
+  _noiseHeight(x, z) {
+    const s1 = Math.sin(x * 0.03) * Math.cos(z * 0.03) * 4.0;
+    const s2 = Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.05 + 2.1) * 2.0;
+    const s3 = Math.sin(x * 0.15 + 0.7) * Math.cos(z * 0.12 + 0.3) * 0.8;
+    const h = (s1 + s2 + s3 + 6.5) * 0.8;
+    return Math.max(0, Math.min(this.maxHeight, h));
   }
+
+  /** Public height query used by player, trees, rocks, grass */
+  heightAt(worldX, worldZ) {
+    return this._noiseHeight(worldX, worldZ);
+  }
+
+  /**
+   * Shift the terrain chunk center to (cx, cz).
+   * Updates vertex positions & colors in-place (no new geometry allocation).
+   */
+  rebuildAt(cx, cz) {
+    this.centerX = cx;
+    this.centerZ = cz;
+
+    const geo = this.mesh.geometry;
+    const pos = geo.attributes.position;
+    const colors = geo.attributes.color;
+
+    const lowColor = new THREE.Color(0x6b3410);
+    const midColor = new THREE.Color(0x8b4513);
+    const highColor = new THREE.Color(0xa0522d);
+    const tempColor = new THREE.Color();
+
+    for (let i = 0; i < pos.count; i++) {
+      const localX = pos.getX(i);
+      const localZ = pos.getZ(i);
+      const worldX = localX + cx;
+      const worldZ = localZ + cz;
+
+      const y = this._noiseHeight(worldX, worldZ);
+      pos.setY(i, y);
+
+      const t = THREE.MathUtils.clamp(y / this.maxHeight, 0, 1);
+      if (t < 0.5) {
+        tempColor.copy(lowColor).lerp(midColor, t * 2);
+      } else {
+        tempColor.copy(midColor).lerp(highColor, (t - 0.5) * 2);
+      }
+      colors.setXYZ(i, tempColor.r, tempColor.g, tempColor.b);
+    }
+
+    pos.needsUpdate = true;
+    colors.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+
+    this.mesh.position.set(cx, 0, cz);
+  }
+
+  update() {}
 }

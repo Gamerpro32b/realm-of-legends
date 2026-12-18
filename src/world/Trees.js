@@ -2,16 +2,6 @@ import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 import { makeCheapTree } from './LODHelper.js';
 
-/**
- * TreeSystem — LOD-based instanced trees with real instance culling.
- * LOD0 (near): full CommonTree_1 GLB mesh — auto-scaled so its height matches LOD1
- * LOD1 (mid):  cheap 3-cone pine tree
- * Beyond lod1Dist: GPU doesn't draw them at all (inst.count trick)
- *
- * NOTE: Meshopt-compressed geometry stores positions/normals as normalized
- * Int16. We dequantize to Float32 BEFORE applying any matrix transform,
- * otherwise applyMatrix4 clamps values to [-1,1] and squashes the mesh.
- */
 export class TreeSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
@@ -27,8 +17,10 @@ export class TreeSystem {
 
     this.lod0Dist = options.lod0Dist ?? 20;
     this.lod1Dist = options.lod1Dist ?? 40;
-
     this.cullInterval = options.cullInterval ?? 0.25;
+
+    this.centerX = 0;
+    this.centerZ = 0;
 
     this.template = null;
     this._placements = [];
@@ -37,13 +29,14 @@ export class TreeSystem {
     this._cullTimer = 0;
     this._dummy = new THREE.Object3D();
     this._lod0BakeScale = 1;
+    this._lod0Height = 1;
+    this._lod1Height = 1;
   }
 
   async load() {
     try {
       const gltf = await assetManager.load(this.modelPath);
       this.template = gltf.scene;
-
       this.template.updateMatrixWorld(true);
       this.template.traverse((o) => {
         if (o.isMesh) {
@@ -53,21 +46,16 @@ export class TreeSystem {
         }
       });
 
-      // Measure real heights of both LODs using float geometry
       const lod0Height = this._measureHeightAfterDequant(this.template);
       const cheap = makeCheapTree();
       cheap.updateMatrixWorld(true);
       const lod1Height = this._measureHeightAfterDequant(cheap);
 
+      this._lod0Height = lod0Height;
+      this._lod1Height = lod1Height;
       this._lod0BakeScale = lod1Height / lod0Height;
 
-      console.log(
-        `[TreeSystem] LOD0 h=${lod0Height.toFixed(2)}, ` +
-        `LOD1 h=${lod1Height.toFixed(2)}, ` +
-        `bake=${this._lod0BakeScale.toFixed(3)}`
-      );
-
-      this._generatePlacements();
+      this._generatePlacements(this.centerX, this.centerZ);
       this._buildLOD0();
       this._buildLOD1();
       this._registerCollisions();
@@ -77,36 +65,28 @@ export class TreeSystem {
     }
   }
 
-  /**
-   * Clone geometry and dequantize normalized (meshopt) position/normal
-   * attributes to Float32 so applyMatrix4 won't clamp them.
-   */
   _dequantGeo(geo) {
     const g = geo.clone();
-
     const pos = g.getAttribute('position');
     if (pos && pos.normalized) {
       const arr = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
-        arr[i * 3 + 0] = pos.getX(i);
-        arr[i * 3 + 1] = pos.getY(i);
-        arr[i * 3 + 2] = pos.getZ(i);
+        arr[i*3+0] = pos.getX(i);
+        arr[i*3+1] = pos.getY(i);
+        arr[i*3+2] = pos.getZ(i);
       }
       g.setAttribute('position', new THREE.BufferAttribute(arr, 3, false));
     }
-
     const nrm = g.getAttribute('normal');
     if (nrm && nrm.normalized) {
       const arr = new Float32Array(nrm.count * 3);
       for (let i = 0; i < nrm.count; i++) {
-        arr[i * 3 + 0] = nrm.getX(i);
-        arr[i * 3 + 1] = nrm.getY(i);
-        arr[i * 3 + 2] = nrm.getZ(i);
+        arr[i*3+0] = nrm.getX(i);
+        arr[i*3+1] = nrm.getY(i);
+        arr[i*3+2] = nrm.getZ(i);
       }
       g.setAttribute('normal', new THREE.BufferAttribute(arr, 3, false));
     }
-
-    // UV and color can also be normalized in meshopt — dequantize too
     for (const name of ['uv', 'uv2', 'color']) {
       const a = g.getAttribute(name);
       if (a && a.normalized) {
@@ -120,14 +100,11 @@ export class TreeSystem {
         g.setAttribute(name, new THREE.BufferAttribute(arr, itemSize, false));
       }
     }
-
     return g;
   }
 
   _measureHeightAfterDequant(root) {
-    // Temporarily dequantize in place (doesn't change the source)
     const box = new THREE.Box3();
-    const tmp = new THREE.Vector3();
     root.updateMatrixWorld(true);
     root.traverse((o) => {
       if (o.isMesh) {
@@ -142,12 +119,12 @@ export class TreeSystem {
     return size.y || 1;
   }
 
-  _generatePlacements() {
+  _generatePlacements(cx, cz) {
     const places = [];
     const tries = this.count * 8;
     for (let i = 0; i < tries && places.length < this.count; i++) {
-      const x = (Math.random() - 0.5) * this.areaSize;
-      const z = (Math.random() - 0.5) * this.areaSize;
+      const x = cx + (Math.random() - 0.5) * this.areaSize;
+      const z = cz + (Math.random() - 0.5) * this.areaSize;
       let ok = true;
       for (const p of places) {
         const dx = p.x - x, dz = p.z - z;
@@ -169,19 +146,11 @@ export class TreeSystem {
     if (meshes.length === 0) return;
 
     for (const mesh of meshes) {
-      // 1) Clone + dequantize FIRST (before any matrix multiply)
       const geo = this._dequantGeo(mesh.geometry);
-
-      // 2) Bake mesh world transform (position/rotation/scale from GLB)
       geo.applyMatrix4(mesh.matrixWorld);
-
-      // 3) Bake height-matching scale so LOD0 height === LOD1 height
       geo.applyMatrix4(new THREE.Matrix4().makeScale(
-        this._lod0BakeScale,
-        this._lod0BakeScale,
-        this._lod0BakeScale
+        this._lod0BakeScale, this._lod0BakeScale, this._lod0BakeScale
       ));
-
       geo.computeBoundingBox();
       geo.computeBoundingSphere();
 
@@ -266,6 +235,14 @@ export class TreeSystem {
       inst.count = n1;
       inst.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  recenterAt(cx, cz) {
+    this.centerX = cx;
+    this.centerZ = cz;
+    this._generatePlacements(cx, cz);
+    this._registerCollisions();
+    this._applyCulling();
   }
 
   update(delta, _elapsed) {
