@@ -4,10 +4,15 @@ import { assetManager } from '../assets/AssetManager.js';
 
 /**
  * VillageSystem — Yoruba-inspired Starting Village built from zone.json.
- * Performance fixes:
- *  - All meshes inside house_1.glb are merged into ONE geometry → 1 InstancedMesh (1 call)
- *  - All dirt path segments merged into ONE geometry → 1 draw call
- *  - All wood/mud/thatch props merged into 3 draw calls total
+ * FIXES:
+ *  - Removed big brown circle + merged path planes (was causing "drowning" look)
+ *  - All mud walls across ALL compounds → 1 merged mesh (1 draw call)
+ *  - All thatch roofs across ALL compounds → 1 merged mesh (1 draw call)
+ *  - All wooden parts across ALL compounds → 1 merged mesh (1 draw call)
+ *  - All dark parts (doors/forge/anvil) → 1 merged mesh (1 draw call)
+ *  - All dirt plots → 1 merged mesh (1 draw call)
+ *  - Huts from house_1.glb → 1 InstancedMesh (1 draw call)
+ * Result: ~6–8 draw calls total for the whole village.
  */
 export class VillageSystem {
   constructor(game, terrainSystem, collisionsSystem, zoneConfig) {
@@ -38,6 +43,13 @@ export class VillageSystem {
     this._matDirt = new THREE.MeshStandardMaterial({
       map: this._texDirt, color: 0xffffff, roughness: 1.0, metalness: 0.0,
     });
+
+    // Accumulators so we merge all parts across all compounds into 1 mesh per material
+    this._allMud = [];
+    this._allThatch = [];
+    this._allWood = [];
+    this._allDark = [];
+    this._allDirt = [];
   }
 
   async load() {
@@ -51,7 +63,7 @@ export class VillageSystem {
       this._buildMainHuts(cfg.buildings || []);
     }
 
-    this._buildDirtPlaza();
+    // Accumulate all procedural compound/prop parts
     this._buildElderCompound(0, -26);
     this._buildMarketStalls(24, 4);
     this._buildBlacksmith(20, 18);
@@ -63,10 +75,23 @@ export class VillageSystem {
     this._buildFarmingPlots(30, -18);
     this._buildLivestockPen(-30, 20);
     this._buildCookingArea(0, 0);
-    this._buildDirtPathsMerged();
+
+    // Now merge ALL accumulated parts into 5 meshes total
+    this._addMerged(this._allMud, this._matMud, true);
+    this._addMerged(this._allThatch, this._matThatch, true);
+    this._addMerged(this._allWood, this._matWood, true);
+    this._addMerged(this._allDark, this._matDark, false);
+    this._addMerged(this._allDirt, this._matDirt, false);
+
+    // Clear accumulators to release references
+    this._allMud = [];
+    this._allThatch = [];
+    this._allWood = [];
+    this._allDark = [];
+    this._allDirt = [];
 
     this._built = true;
-    console.log('[VillageSystem] Built optimized Yoruba-inspired village');
+    console.log('[VillageSystem] Built optimized village (5 merged meshes + 1 instanced huts)');
   }
 
   _dequantGeo(geo) {
@@ -108,12 +133,10 @@ export class VillageSystem {
     const template = gltf.scene;
     template.updateMatrixWorld(true);
 
-    // Collect all meshes in the GLB
     const meshes = [];
     template.traverse((o) => { if (o.isMesh) meshes.push(o); });
     if (meshes.length === 0) return;
 
-    // Build a single merged geometry from all GLB meshes
     const parts = [];
     for (const mesh of meshes) {
       let g = this._dequantGeo(mesh.geometry);
@@ -123,7 +146,6 @@ export class VillageSystem {
     const mergedGeo = this._mergeParts(parts);
     if (!mergedGeo) return;
 
-    // Measure height & align bottom to y=0
     mergedGeo.computeBoundingBox();
     const box = mergedGeo.boundingBox;
     const height = box.max.y - box.min.y;
@@ -131,7 +153,6 @@ export class VillageSystem {
     const scaleFactor = targetHeight / height;
     mergedGeo.translate(0, -box.min.y, 0);
 
-    // Use the first mesh's material (all meshes share one material if GLB is clean)
     const mat = meshes[0].material.clone();
     mat.roughness = 0.95;
     mat.metalness = 0.0;
@@ -157,22 +178,18 @@ export class VillageSystem {
     inst.instanceMatrix.needsUpdate = true;
     this.game.scene.add(inst);
 
-    console.log(`[VillageSystem] Merged house_1.glb into ONE InstancedMesh × ${huts.length} huts (scale ${scaleFactor.toFixed(2)})`);
+    console.log(`[VillageSystem] Instanced house_1.glb × ${huts.length} huts`);
   }
 
   _buildMainHuts(buildings) {
-    const bodyParts = [];
-    const roofParts = [];
     const huts = buildings.filter(b => b.type === 'hut');
     for (const h of huts) {
       const y = this.terrain.heightAt(h.x, h.z);
       const s = h.scale ?? 1.0;
-      bodyParts.push({ geo: new THREE.CylinderGeometry(1.8, 2.1, 2.5, 12), pos: new THREE.Vector3(h.x, y + 1.25 * s, h.z), rotY: h.rotY ?? 0, scale: s });
-      roofParts.push({ geo: new THREE.ConeGeometry(2.8, 1.6, 12), pos: new THREE.Vector3(h.x, y + 3.4 * s, h.z), rotY: h.rotY ?? 0, scale: s });
+      this._allMud.push({ geo: new THREE.CylinderGeometry(1.8, 2.1, 2.5, 12), pos: new THREE.Vector3(h.x, y + 1.25 * s, h.z), rotY: h.rotY ?? 0, scale: s });
+      this._allThatch.push({ geo: new THREE.ConeGeometry(2.8, 1.6, 12), pos: new THREE.Vector3(h.x, y + 3.4 * s, h.z), rotY: h.rotY ?? 0, scale: s });
       if (this.collisions) this.collisions.addObstacle(h.x, h.z, 2.2 * s);
     }
-    this._addMerged(bodyParts, this._matMud, true);
-    this._addMerged(roofParts, this._matThatch, true);
   }
 
   _mergeParts(parts) {
@@ -245,67 +262,45 @@ export class VillageSystem {
     this.game.scene.add(mesh);
   }
 
-  _buildDirtPlaza() {
-    const geo = new THREE.CircleGeometry(28, 32);
-    geo.rotateX(-Math.PI / 2);
-    const y = this.terrain.heightAt(0, 0);
-    const mesh = new THREE.Mesh(geo, this._matDirt);
-    mesh.position.set(0, y + 0.04, 0);
-    mesh.receiveShadow = true;
-    this.game.scene.add(mesh);
-  }
-
   _buildElderCompound(x, z) {
     const y = this.terrain.heightAt(x, z);
-    const wallParts = [], roofParts = [], woodParts = [];
-    wallParts.push({ geo: new THREE.BoxGeometry(6, 3.0, 4.5), pos: new THREE.Vector3(x, y + 1.5, z) });
-    roofParts.push({ geo: new THREE.BoxGeometry(6.8, 0.35, 3.2), pos: new THREE.Vector3(x, y + 3.5, z - 1.3) });
-    roofParts.push({ geo: new THREE.BoxGeometry(6.8, 0.35, 3.2), pos: new THREE.Vector3(x, y + 3.5, z + 1.3) });
+    this._allMud.push({ geo: new THREE.BoxGeometry(6, 3.0, 4.5), pos: new THREE.Vector3(x, y + 1.5, z) });
+    this._allThatch.push({ geo: new THREE.BoxGeometry(6.8, 0.35, 3.2), pos: new THREE.Vector3(x, y + 3.5, z - 1.3) });
+    this._allThatch.push({ geo: new THREE.BoxGeometry(6.8, 0.35, 3.2), pos: new THREE.Vector3(x, y + 3.5, z + 1.3) });
     for (const px of [-2.8, -1.4, 0, 1.4, 2.8]) {
-      woodParts.push({ geo: new THREE.CylinderGeometry(0.12, 0.14, 3.0, 6), pos: new THREE.Vector3(x + px, y + 1.5, z + 2.6) });
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.12, 0.14, 3.0, 6), pos: new THREE.Vector3(x + px, y + 1.5, z + 2.6) });
     }
-    const wallRing = [];
     const segs = 12, r = 6.5;
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * Math.PI * 2;
       if (Math.abs(a - Math.PI * 1.5) < 0.35) continue;
       const wx = x + Math.cos(a) * r, wz = z + Math.sin(a) * r;
-      wallRing.push({ geo: new THREE.BoxGeometry(1.2, 0.9, 0.35), pos: new THREE.Vector3(wx, y + 0.45, wz), rotY: -a + Math.PI / 2 });
+      this._allMud.push({ geo: new THREE.BoxGeometry(1.2, 0.9, 0.35), pos: new THREE.Vector3(wx, y + 0.45, wz), rotY: -a + Math.PI / 2 });
     }
-    this._addMerged([...wallParts, ...wallRing], this._matMud, true);
-    this._addMerged(roofParts, this._matThatch, true);
-    this._addMerged(woodParts, this._matWood, true);
     if (this.collisions) this.collisions.addObstacle(x, z, 3.5);
   }
 
   _buildMarketStalls(x, z) {
-    const woodParts = [], roofParts = [];
     for (let i = 0; i < 4; i++) {
       const sx = x + (i % 2) * 5.5, sz = z + Math.floor(i / 2) * 5.5;
       const y = this.terrain.heightAt(sx, sz);
       for (const [dx, dz] of [[-1.2,-1.2],[1.2,-1.2],[-1.2,1.2],[1.2,1.2]]) {
-        woodParts.push({ geo: new THREE.CylinderGeometry(0.1, 0.12, 2.4, 6), pos: new THREE.Vector3(sx + dx, y + 1.2, sz + dz) });
+        this._allWood.push({ geo: new THREE.CylinderGeometry(0.1, 0.12, 2.4, 6), pos: new THREE.Vector3(sx + dx, y + 1.2, sz + dz) });
       }
-      roofParts.push({ geo: new THREE.BoxGeometry(3.2, 0.2, 3.2), pos: new THREE.Vector3(sx, y + 2.5, sz) });
-      woodParts.push({ geo: new THREE.BoxGeometry(2.0, 0.8, 1.2), pos: new THREE.Vector3(sx, y + 0.4, sz) });
+      this._allThatch.push({ geo: new THREE.BoxGeometry(3.2, 0.2, 3.2), pos: new THREE.Vector3(sx, y + 2.5, sz) });
+      this._allWood.push({ geo: new THREE.BoxGeometry(2.0, 0.8, 1.2), pos: new THREE.Vector3(sx, y + 0.4, sz) });
       if (this.collisions) this.collisions.addObstacle(sx, sz, 1.5);
     }
-    this._addMerged(woodParts, this._matWood, true);
-    this._addMerged(roofParts, this._matThatch, true);
   }
 
   _buildBlacksmith(x, z) {
     const y = this.terrain.heightAt(x, z);
-    const woodParts = [], roofParts = [], mudParts = [];
     for (const [dx, dz] of [[-2,-2],[2,-2],[-2,2],[2,2]]) {
-      woodParts.push({ geo: new THREE.CylinderGeometry(0.15, 0.18, 3.2, 6), pos: new THREE.Vector3(x + dx, y + 1.6, z + dz) });
+      this._allWood.push({ geo: new THREE.CylinderGeometry(0.15, 0.18, 3.2, 6), pos: new THREE.Vector3(x + dx, y + 1.6, z + dz) });
     }
-    roofParts.push({ geo: new THREE.BoxGeometry(5.0, 0.3, 5.0), pos: new THREE.Vector3(x, y + 3.3, z) });
-    mudParts.push({ geo: new THREE.BoxGeometry(1.6, 1.1, 1.4), pos: new THREE.Vector3(x + 0.5, y + 0.55, z - 0.5) });
-    mudParts.push({ geo: new THREE.BoxGeometry(0.8, 0.5, 0.5), pos: new THREE.Vector3(x - 1.2, y + 0.9, z + 0.8) });
-    this._addMerged(woodParts, this._matWood, true);
-    this._addMerged(roofParts, this._matThatch, true);
-    this._addMerged(mudParts, this._matDark, false);
+    this._allThatch.push({ geo: new THREE.BoxGeometry(5.0, 0.3, 5.0), pos: new THREE.Vector3(x, y + 3.3, z) });
+    this._allDark.push({ geo: new THREE.BoxGeometry(1.6, 1.1, 1.4), pos: new THREE.Vector3(x + 0.5, y + 0.55, z - 0.5) });
+    this._allDark.push({ geo: new THREE.BoxGeometry(0.8, 0.5, 0.5), pos: new THREE.Vector3(x - 1.2, y + 0.9, z + 0.8) });
     const forgeLight = new THREE.PointLight(0xff6633, 0.9, 8, 2);
     forgeLight.position.set(x + 0.5, y + 1.5, z - 0.5);
     this.game.scene.add(forgeLight);
@@ -315,33 +310,27 @@ export class VillageSystem {
 
   _buildHunterHouse(x, z) {
     const y = this.terrain.heightAt(x, z);
-    const mudParts = [], roofParts = [], woodParts = [];
-    mudParts.push({ geo: new THREE.CylinderGeometry(1.6, 1.8, 2.2, 10), pos: new THREE.Vector3(x, y + 1.1, z) });
-    roofParts.push({ geo: new THREE.ConeGeometry(2.4, 1.7, 10), pos: new THREE.Vector3(x, y + 2.9, z) });
-    woodParts.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.2, 6), pos: new THREE.Vector3(x + 3, y + 1.1, z) });
-    woodParts.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.2, 6), pos: new THREE.Vector3(x + 5, y + 1.1, z) });
-    this._addMerged(mudParts, this._matMud, true);
-    this._addMerged(roofParts, this._matThatch, true);
-    this._addMerged(woodParts, this._matWood, true);
+    this._allMud.push({ geo: new THREE.CylinderGeometry(1.6, 1.8, 2.2, 10), pos: new THREE.Vector3(x, y + 1.1, z) });
+    this._allThatch.push({ geo: new THREE.ConeGeometry(2.4, 1.7, 10), pos: new THREE.Vector3(x, y + 2.9, z) });
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.2, 6), pos: new THREE.Vector3(x + 3, y + 1.1, z) });
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.2, 6), pos: new THREE.Vector3(x + 5, y + 1.1, z) });
     if (this.collisions) this.collisions.addObstacle(x, z, 2.0);
   }
 
   _buildGate(x, z) {
     const y = this.terrain.heightAt(x, z);
-    const woodParts = [];
     const postGeo = new THREE.CylinderGeometry(0.28, 0.32, 5.2, 8);
-    woodParts.push({ geo: postGeo, pos: new THREE.Vector3(x - 2.6, y + 2.6, z) });
-    woodParts.push({ geo: postGeo, pos: new THREE.Vector3(x + 2.6, y + 2.6, z) });
-    woodParts.push({ geo: new THREE.BoxGeometry(6.2, 0.4, 0.4), pos: new THREE.Vector3(x, y + 5.0, z) });
-    woodParts.push({ geo: new THREE.BoxGeometry(5.4, 0.3, 0.3), pos: new THREE.Vector3(x, y + 4.4, z) });
+    this._allWood.push({ geo: postGeo, pos: new THREE.Vector3(x - 2.6, y + 2.6, z) });
+    this._allWood.push({ geo: postGeo, pos: new THREE.Vector3(x + 2.6, y + 2.6, z) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(6.2, 0.4, 0.4), pos: new THREE.Vector3(x, y + 5.0, z) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(5.4, 0.3, 0.3), pos: new THREE.Vector3(x, y + 4.4, z) });
     for (const side of [-1, 1]) {
       for (let k = 0; k < 4; k++) {
         const fx = x + side * (3.8 + k * 1.4);
-        woodParts.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.2, 5), pos: new THREE.Vector3(fx, y + 0.6, z) });
+        this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.2, 5), pos: new THREE.Vector3(fx, y + 0.6, z) });
       }
-      woodParts.push({ geo: new THREE.BoxGeometry(5.6, 0.12, 0.12), pos: new THREE.Vector3(x + side * 6.5, y + 0.9, z) });
+      this._allWood.push({ geo: new THREE.BoxGeometry(5.6, 0.12, 0.12), pos: new THREE.Vector3(x + side * 6.5, y + 0.9, z) });
     }
-    this._addMerged(woodParts, this._matWood, true);
     if (this.collisions) {
       this.collisions.addObstacle(x - 2.6, z, 0.4);
       this.collisions.addObstacle(x + 2.6, z, 0.4);
@@ -350,65 +339,53 @@ export class VillageSystem {
 
   _buildNoticeBoard(x, z) {
     const y = this.terrain.heightAt(x, z);
-    const woodParts = [];
-    woodParts.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(x - 0.8, y + 0.9, z) });
-    woodParts.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(x + 0.8, y + 0.9, z) });
-    woodParts.push({ geo: new THREE.BoxGeometry(1.8, 1.1, 0.1), pos: new THREE.Vector3(x, y + 1.35, z) });
-    this._addMerged(woodParts, this._matWood, true);
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(x - 0.8, y + 0.9, z) });
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(x + 0.8, y + 0.9, z) });
+    this._allWood.push({ geo: new THREE.BoxGeometry(1.8, 1.1, 0.1), pos: new THREE.Vector3(x, y + 1.35, z) });
   }
 
   _buildWell(x, z) {
     const y = this.terrain.heightAt(x, z);
-    const mudParts = [], woodParts = [];
-    mudParts.push({ geo: new THREE.CylinderGeometry(1.2, 1.3, 0.9, 12, 1, true), pos: new THREE.Vector3(x, y + 0.45, z) });
+    this._allMud.push({ geo: new THREE.CylinderGeometry(1.2, 1.3, 0.9, 12, 1, true), pos: new THREE.Vector3(x, y + 0.45, z) });
     const water = new THREE.CircleGeometry(1.05, 12);
     water.rotateX(-Math.PI / 2);
-    mudParts.push({ geo: water, pos: new THREE.Vector3(x, y + 0.55, z) });
-    for (const dx of [-1.3, 1.3]) woodParts.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.2, 6), pos: new THREE.Vector3(x + dx, y + 1.1, z) });
-    woodParts.push({ geo: new THREE.CylinderGeometry(0.07, 0.07, 2.8, 6), pos: new THREE.Vector3(x, y + 2.2, z) });
-    this._addMerged(mudParts, this._matMud, true);
-    this._addMerged(woodParts, this._matWood, true);
+    this._allDark.push({ geo: water, pos: new THREE.Vector3(x, y + 0.55, z) });
+    for (const dx of [-1.3, 1.3]) this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 2.2, 6), pos: new THREE.Vector3(x + dx, y + 1.1, z) });
+    this._allWood.push({ geo: new THREE.CylinderGeometry(0.07, 0.07, 2.8, 6), pos: new THREE.Vector3(x, y + 2.2, z) });
     if (this.collisions) this.collisions.addObstacle(x, z, 1.4);
   }
 
   _buildGranaries(x, z) {
-    const mudParts = [], roofParts = [];
     for (let i = 0; i < 3; i++) {
       const gx = x + (i - 1) * 2.6, gz = z + (i % 2) * 1.4;
       const gy = this.terrain.heightAt(gx, gz);
-      mudParts.push({ geo: new THREE.CylinderGeometry(0.9, 1.0, 1.8, 10), pos: new THREE.Vector3(gx, gy + 0.9, gz) });
-      roofParts.push({ geo: new THREE.ConeGeometry(1.2, 0.9, 10), pos: new THREE.Vector3(gx, gy + 2.25, gz) });
+      this._allMud.push({ geo: new THREE.CylinderGeometry(0.9, 1.0, 1.8, 10), pos: new THREE.Vector3(gx, gy + 0.9, gz) });
+      this._allThatch.push({ geo: new THREE.ConeGeometry(1.2, 0.9, 10), pos: new THREE.Vector3(gx, gy + 2.25, gz) });
       if (this.collisions) this.collisions.addObstacle(gx, gz, 1.0);
     }
-    this._addMerged(mudParts, this._matMud, true);
-    this._addMerged(roofParts, this._matThatch, true);
   }
 
   _buildFarmingPlots(x, z) {
     const y = this.terrain.heightAt(x, z);
-    const dirtParts = [];
     for (let i = 0; i < 2; i++) {
       const px = x + i * 6, pz = z;
-      dirtParts.push({ geo: new THREE.BoxGeometry(4.5, 0.12, 6.0), pos: new THREE.Vector3(px, y + 0.06, pz) });
+      this._allDirt.push({ geo: new THREE.BoxGeometry(4.5, 0.12, 6.0), pos: new THREE.Vector3(px, y + 0.06, pz) });
       for (let r = 0; r < 4; r++) {
-        dirtParts.push({ geo: new THREE.BoxGeometry(0.35, 0.25, 5.5), pos: new THREE.Vector3(px - 1.4 + r * 0.95, y + 0.18, pz) });
+        this._allDirt.push({ geo: new THREE.BoxGeometry(0.35, 0.25, 5.5), pos: new THREE.Vector3(px - 1.4 + r * 0.95, y + 0.18, pz) });
       }
     }
-    this._addMerged(dirtParts, this._matDirt, false);
   }
 
   _buildLivestockPen(x, z) {
-    const woodParts = [];
     const w = 8, d = 6;
     for (let i = -3; i <= 3; i++) {
       for (const [px, pz] of [[i * (w/6), -d/2], [i * (w/6), d/2], [-w/2, i * (d/6)], [w/2, i * (d/6)]]) {
         const py = this.terrain.heightAt(x + px, z + pz);
-        woodParts.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.1, 5), pos: new THREE.Vector3(x + px, py + 0.55, z + pz) });
+        this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.1, 5), pos: new THREE.Vector3(x + px, py + 0.55, z + pz) });
       }
     }
     const troughY = this.terrain.heightAt(x, z);
-    woodParts.push({ geo: new THREE.BoxGeometry(2.2, 0.4, 0.6), pos: new THREE.Vector3(x, troughY + 0.3, z) });
-    this._addMerged(woodParts, this._matWood, true);
+    this._allWood.push({ geo: new THREE.BoxGeometry(2.2, 0.4, 0.6), pos: new THREE.Vector3(x, troughY + 0.3, z) });
   }
 
   _buildCookingArea(x, z) {
@@ -433,36 +410,6 @@ export class VillageSystem {
     this.game.scene.add(fireLight);
     this._fires.push({ light: fireLight, embers });
     if (this.collisions) this.collisions.addObstacle(x, z, 1.1);
-  }
-
-  _buildDirtPathsMerged() {
-    const pathParts = [];
-    const createPath = (x1, z1, x2, z2, width = 2.8) => {
-      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
-      const steps = Math.max(1, Math.round(len / 6));
-      for (let i = 0; i < steps; i++) {
-        const t0 = i / steps, t1 = (i + 1) / steps;
-        const sx = x1 + dx * t0, sz = z1 + dz * t0;
-        const ex = x1 + dx * t1, ez = z1 + dz * t1;
-        const segLen = Math.hypot(ex - sx, ez - sz);
-        const geo = new THREE.PlaneGeometry(width, segLen);
-        geo.rotateX(-Math.PI / 2);
-        const mx = (sx + ex) / 2, mz = (sz + ez) / 2;
-        const y = this.terrain.heightAt(mx, mz);
-        const rotY = Math.atan2(ex - sx, ez - sz);
-        pathParts.push({ geo, pos: new THREE.Vector3(mx, y + 0.06, mz), rotY });
-      }
-    };
-    createPath(0, 18, 0, 88);
-    createPath(-18, 0, -88, 0);
-    createPath(18, 0, 88, 0);
-
-    if (pathParts.length === 0) return;
-    const merged = this._mergeParts(pathParts);
-    if (!merged) return;
-    const mesh = new THREE.Mesh(merged, this._matDirt);
-    mesh.receiveShadow = true;
-    this.game.scene.add(mesh);
   }
 
   update(_delta, elapsed) {
