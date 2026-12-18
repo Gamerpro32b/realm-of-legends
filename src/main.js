@@ -118,7 +118,6 @@ game.addSystem(playerSystem);
 
 let villageSystem = null;
 
-// Weather toggle button
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle';
 weatherBtn.textContent = 'Weather: Clear';
@@ -161,7 +160,7 @@ const chunkManager = new ChunkManager(game, {
   collisions: collisionsSystem,
   zones: zoneSystem,
 }, {
-  triggerMargin: 5,
+  triggerMargin: 4,
 });
 
 chunkManager.onZoneBoundary = (nextZone, prevZone) => {
@@ -169,34 +168,28 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
     `Entering ${nextZone.name}`,
     nextZone.climate.toUpperCase() + ' climate'
   );
-
   playerSystem.input.x = 0;
   playerSystem.input.y = 0;
-
   loading.animateProgress(1600, () => {
     const tx = nextZone.x + (Math.random() - 0.5) * 20;
     const tz = nextZone.z + (Math.random() - 0.5) * 20;
     playerSystem.position.x = tx;
     playerSystem.position.z = tz;
     playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
-
     if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
     terrainSystem.setZoneTerrain(nextZone.config.terrain);
     terrainSystem.rebuildAt(nextZone.x, nextZone.z);
     treeSystem.recenterAt(nextZone.x, nextZone.z);
     rockSystem.recenterAt(nextZone.x, nextZone.z);
     grassSystem.recenterAt(nextZone.x, nextZone.z);
-
     zoneSystem.currentZone = nextZone;
     zoneSystem.showZoneBanner(nextZone);
-
     const allowed = zoneSystem.getAllowedWeather();
     if (!allowed.includes(weatherSystem.state)) {
       const fallback = allowed[0] || 'clear';
       weatherSystem.setWeather(fallback);
       weatherBtn.textContent = 'Weather: ' + fallback.charAt(0).toUpperCase() + fallback.slice(1);
     }
-
     setTimeout(() => {
       loading.hide();
       chunkManager.finishLoading();
@@ -321,36 +314,42 @@ window.__chunks = chunkManager;
 window.__save = saveManager;
 
 (async () => {
-  await zoneSystem.init();
+  try {
+    await zoneSystem.init();
 
-  const startZone = zoneSystem.getZoneById('starting_village') || zoneSystem.zones[0];
-  if (startZone && startZone.config) {
-    terrainSystem.setZoneTerrain(startZone.config.terrain);
-    terrainSystem.rebuildAt(startZone.x, startZone.z);
-  }
-
-  if (startZone && startZone.config) {
-    villageSystem = new VillageSystem(game, terrainSystem, collisionsSystem, startZone.config);
-    await villageSystem.load();
-    game.addSystem(villageSystem);
-  }
-
-  playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
-
-  game.start();
-
-  const data = await saveManager.load();
-  if (data && data.zoneId === 'starting_village' &&
-      typeof data.playerX === 'number' &&
-      Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
-    console.log('[SaveManager] Restoring save:', data);
-    playerSystem.position.x = data.playerX;
-    playerSystem.position.z = data.playerZ;
-    playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
-    if (data.weather) {
-      weatherSystem.setWeather(data.weather);
-      weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1);
+    const startZone = zoneSystem.getZoneById('starting_village') || zoneSystem.zones[0];
+    if (startZone && startZone.config) {
+      terrainSystem.setZoneTerrain(startZone.config.terrain);
+      terrainSystem.rebuildAt(startZone.x, startZone.z);
     }
-    if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
+
+    if (startZone && startZone.config) {
+      villageSystem = new VillageSystem(game, terrainSystem, collisionsSystem, startZone.config);
+      await villageSystem.load();
+      game.addSystem(villageSystem);
+    }
+
+    playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
+  } catch (err) {
+    console.error('[main] Startup failed (continuing anyway):', err);
+  } finally {
+    // Always start the game and hide the initial loading screen
+    game.start();
+    loading.hide();
+
+    const data = await saveManager.load();
+    if (data && data.zoneId === 'starting_village' &&
+        typeof data.playerX === 'number' &&
+        Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
+      console.log('[SaveManager] Restoring save:', data);
+      playerSystem.position.x = data.playerX;
+      playerSystem.position.z = data.playerZ;
+      playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
+      if (data.weather) {
+        weatherSystem.setWeather(data.weather);
+        weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1);
+      }
+      if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
+    }
   }
 })();

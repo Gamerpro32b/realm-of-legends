@@ -3,14 +3,8 @@ import { ZONES } from '../config/zonesConfig.js';
 
 /**
  * TerrainSystem — 200x200 procedural terrain.
- * Single shader material blends grass + paving (roads, branches, plaza)
- * with noisy edges and a wide dark mossy border.
- * - Material color = 0xffffff (no tinting)
- * - SRGBColorSpace on color textures only
- * - pathMask computed ONCE in map_fragment, reused in roughness
- * - Single paving sample
- * - No custom normal blending
- * - Old, wet, mossy cobblestone look
+ * - Shader blends grass + paving with noisy edges + wide dark mossy border
+ * - Supports per-building pads via addPad() so shops sit on levelled ground
  */
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -25,6 +19,7 @@ export class TerrainSystem {
     this.currentZoneConfig = ZONES.starting_village.terrain;
     this.villageRadius = 40;
     this.villageFlatY  = 2.5;
+    this.pads = [];
 
     this._loaded = false;
     this._build();
@@ -43,7 +38,6 @@ export class TerrainSystem {
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
 
-    // White — do not tint textures
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       roughness: 1.0,
@@ -81,7 +75,6 @@ export class TerrainSystem {
            uniform sampler2D uPavingRough;
            uniform float uHasTextures;
 
-           // Fragments reused between stages
            float gMask = 0.0;
            vec2 gUvG = vec2(0.0);
            vec2 gUvP = vec2(0.0);
@@ -108,17 +101,11 @@ export class TerrainSystem {
              return length(pa - ba * h);
            }
 
-           // 1 = paving, 0 = grass
            float pathMask(vec2 p) {
              float m = 0.0;
-
-             // Main N-S road (slightly wider so borders are organic)
              m = max(m, 1.0 - smoothstep(1.7, 2.6, abs(p.x)));
-
-             // Central plaza
              m = max(m, 1.0 - smoothstep(10.5, 13.5, length(p)));
 
-             // Branch paths
              float d = 1e9;
              d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2(-58.0, -48.0)));
              d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2( 56.0, -50.0)));
@@ -128,7 +115,6 @@ export class TerrainSystem {
              d = min(d, distToSegment(p, vec2(0.0, 0.0), vec2( 46.0,  60.0)));
              m = max(m, 1.0 - smoothstep(0.9, 1.7, d));
 
-             // Fray edges with noise
              float n = vnoise(p * 0.35) * 0.6 + vnoise(p * 1.2) * 0.4;
              return clamp(m + (n - 0.5) * 0.4, 0.0, 1.0);
            }
@@ -144,18 +130,15 @@ export class TerrainSystem {
              vec3 grassCol  = texture2D(uGrassColor, gUvG).rgb;
              vec3 pavingCol = texture2D(uPavingColor, gUvP).rgb;
 
-             // Old, wet, darker cobblestone with light/dark patches
              pavingCol *= mix(0.55, 0.90, vnoise(wuv * 0.06));
              pavingCol *= vec3(0.88, 0.84, 0.76);
 
-             // Wide dark mossy border (transition band)
              float border = smoothstep(0.02, 0.30, gMask) * (1.0 - smoothstep(0.50, 0.95, gMask));
              vec3 moss = vec3(0.08, 0.11, 0.04);
 
              vec3 base = mix(grassCol, pavingCol, gMask);
              base = mix(base, moss, border * 0.78);
 
-             // Grass pushing into the gaps
              float grassGap = border * smoothstep(0.50, 0.85, vnoise(wuv * 1.8));
              base = mix(base, grassCol * 0.7, grassGap * 0.6);
 
@@ -220,6 +203,11 @@ export class TerrainSystem {
     });
   }
 
+  /** Level pad under a building */
+  addPad(x, z, radius, y, fade = 6) {
+    this.pads.push({ x, z, r: radius, y, f: fade });
+  }
+
   _villageBlend(x, z) {
     const d = Math.hypot(x, z);
     if (d <= this.villageRadius) return 0;
@@ -238,7 +226,16 @@ export class TerrainSystem {
     const flat = this.villageFlatY + micro;
 
     const blend = this._villageBlend(x, z);
-    return flat * (1 - blend) + hills * blend;
+    let h = flat * (1 - blend) + hills * blend;
+
+    for (const p of this.pads) {
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d >= p.r + p.f) continue;
+      let t = 1;
+      if (d > p.r) { t = 1 - (d - p.r) / p.f; t = t * t * (3 - 2 * t); }
+      h = h * (1 - t) + p.y * t;
+    }
+    return h;
   }
 
   heightAt(worldX, worldZ) {
