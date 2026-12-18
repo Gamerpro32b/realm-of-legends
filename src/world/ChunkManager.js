@@ -1,22 +1,23 @@
 /**
- * ChunkManager — now acts as a ZoneGateManager.
- * Does NOT shift terrain silently anymore (that caused the fast-moving bug).
- * Instead, it detects when the player crosses the current zone boundary and
- * exposes a callback so main.js can show a Loading Screen and switch zones.
+ * ChunkManager — Zone Gate Manager.
+ * Detects when player reaches the edge of the current 190x190 zone patch
+ * and triggers the loading screen to move into the adjacent zone.
+ * No silent chunk shifting — prevents falling into void / fast-moving bug.
  */
 export class ChunkManager {
   constructor(game, systems, options = {}) {
     this.game = game;
     this.systems = systems; // { terrain, trees, rocks, grass, collisions, zones }
-    this.triggerDistance = options.triggerDistance ?? 92; // near edge of 200x200
+    this.triggerMargin = options.triggerMargin ?? 5; // trigger 5m before edge
 
     this._player = null;
     this._cooldown = 0;
-    this._pendingZone = null;
+    this._loading = false;
   }
 
   update(delta, _elapsed) {
     if (this._cooldown > 0) this._cooldown -= delta;
+    if (this._loading) return;
 
     if (!this._player) {
       this._player = this.game.systems.find(
@@ -25,42 +26,67 @@ export class ChunkManager {
       if (!this._player) return;
     }
 
-    const px = this._player.position.x;
-    const pz = this._player.position.z;
-
-    // If we have zones, check if player left current zone boundary
     const zones = this.systems.zones;
     if (!zones || !zones.currentZone) return;
 
     const z = zones.currentZone;
-    const halfW = z.width / 2;
-    const halfD = z.depth / 2;
+    const px = this._player.position.x;
+    const pz = this._player.position.z;
 
-    // Check if player is outside the current zone rectangle
-    const outX = px < z.x - halfW || px > z.x + halfW;
-    const outZ = pz < z.z - halfD || pz > z.z + halfD;
+    // Local position relative to current zone center
+    const localX = px - z.x;
+    const localZ = pz - z.z;
 
-    if ((outX || outZ) && this._cooldown <= 0) {
-      // Find the zone the player entered
-      let nextZone = null;
-      for (const candidate of zones.zones) {
-        if (candidate === z) continue;
-        const cw = candidate.width / 2;
-        const cd = candidate.depth / 2;
-        if (px >= candidate.x - cw && px <= candidate.x + cw &&
-            pz >= candidate.z - cd && pz <= candidate.z + cd) {
-          nextZone = candidate;
-          break;
-        }
-      }
+    const halfW = z.width / 2 - this.triggerMargin;
+    const halfD = z.depth / 2 - this.triggerMargin;
 
+    let dirX = 0, dirZ = 0;
+    if (localX > halfW) dirX = 1;
+    else if (localX < -halfW) dirX = -1;
+    if (localZ > halfD) dirZ = 1;
+    else if (localZ < -halfD) dirZ = -1;
+
+    if ((dirX !== 0 || dirZ !== 0) && this._cooldown <= 0) {
+      // Find nearest zone in that direction
+      const nextZone = this._findNextZone(z, dirX, dirZ);
       if (nextZone) {
-        this._pendingZone = nextZone;
-        this._cooldown = 3.0; // prevent immediate re-trigger
+        this._loading = true;
+        this._cooldown = 3.0;
         if (this.onZoneBoundary) {
           this.onZoneBoundary(nextZone, z);
         }
+      } else {
+        // No zone that way yet — gently push player back inside boundary
+        this._player.position.x -= dirX * 1.5;
+        this._player.position.z -= dirZ * 1.5;
       }
     }
+  }
+
+  _findNextZone(current, dirX, dirZ) {
+    const zones = this.systems.zones.zones;
+    let best = null;
+    let bestDist = Infinity;
+
+    for (const c of zones) {
+      if (c === current) continue;
+      const dx = c.x - current.x;
+      const dz = c.z - current.z;
+
+      // Must match direction roughly
+      const dot = dx * dirX + dz * dirZ;
+      if (dot <= 0) continue;
+
+      const dist = Math.abs(dx) + Math.abs(dz);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  finishLoading() {
+    this._loading = false;
   }
 }

@@ -1,54 +1,48 @@
 /**
- * ZoneSystem — defines world zones by rectangular regions and detects
- * which zone the player is currently in.
- *
- * Planned world dimensions:
- *  - Starting Village:    500m × 500m  (centered at 0, 0)
- *  - Golden Savannah:   1,000m × 1,000m (west/north-west)
- *  - Ancient Rainforest:  800m × 800m   (east/north-east)
- *  - Great Riverlands:    800m × 800m   (south)
- *
- * IMPORTANT: Current terrain is 200×200 centered at 0,0 — it sits inside
- * the Starting Village core. Streaming/chunked terrain will expand to these
- * full dimensions in a later phase. These numbers are architecture/design
- * coordinates, not simultaneous full-world rendering.
+ * ZoneSystem — detects the current zone.
+ * IMPORTANT: While we only have one 200x200 terrain patch active at a time,
+ * each zone's playable radius is kept at 190x190 (half = 95) so the player
+ * crosses the gate BEFORE reaching the terrain edge (no falling into void).
+ * Planned world sizes (500/1000/800/800) will be enabled when chunk streaming
+ * is added later.
  */
 export class ZoneSystem {
   constructor(game, options = {}) {
     this.game = game;
 
-    // Zones defined as rectangles: x/z is CENTER, width/depth are full sizes.
-    // Order matters: first matching wins. Put smaller/overlapping zones first.
+    // Playable size per zone right now = 190x190 (safe inside 200x200 terrain)
+    const SAFE = 190;
+
     this.zones = options.zones ?? [
       {
         id: 'starting_village',
         name: 'Starting Village',
         x: 0, z: 0,
-        width: 500, depth: 500,
+        width: SAFE, depth: SAFE,
         climate: 'village',
         allowedWeather: ['clear', 'fog'],
       },
       {
         id: 'golden_savannah',
         name: 'Golden Savannah',
-        x: -750, z: -250,
-        width: 1000, depth: 1000,
+        x: -300, z: 0,
+        width: SAFE, depth: SAFE,
         climate: 'savannah',
         allowedWeather: ['clear', 'rain', 'fog'],
       },
       {
         id: 'ancient_rainforest',
         name: 'Ancient Rainforest',
-        x: 650, z: -400,
-        width: 800, depth: 800,
+        x: 300, z: 0,
+        width: SAFE, depth: SAFE,
         climate: 'rainforest',
         allowedWeather: ['rain', 'fog', 'clear'],
       },
       {
         id: 'great_riverlands',
         name: 'Great Riverlands',
-        x: 0, z: 650,
-        width: 800, depth: 800,
+        x: 0, z: 300,
+        width: SAFE, depth: SAFE,
         climate: 'riverlands',
         allowedWeather: ['clear', 'rain', 'fog'],
       },
@@ -97,29 +91,11 @@ export class ZoneSystem {
       if (!this._player) return;
     }
 
-    const px = this._player.position.x;
-    const pz = this._player.position.z;
-
-    let found = null;
-    for (const z of this.zones) {
-      const halfW = z.width / 2;
-      const halfD = z.depth / 2;
-      if (
-        px >= z.x - halfW && px <= z.x + halfW &&
-        pz >= z.z - halfD && pz <= z.z + halfD
-      ) {
-        found = z;
-        break;
-      }
-    }
-
-    if (found !== this.currentZone) {
-      this.currentZone = found;
-      if (found) {
-        this._showZoneName(found.name);
-      } else {
-        this._showZoneName('Wilderness');
-      }
+    // Zone detection is now driven by ChunkManager (loading gate),
+    // but we still keep this for initial assignment + UI display.
+    if (!this.currentZone) {
+      this.currentZone = this.zones[0];
+      this._showZoneName(this.currentZone.name);
     }
 
     if (this._uiTimer > 0) {
@@ -128,6 +104,10 @@ export class ZoneSystem {
         this._uiEl.style.opacity = '0';
       }
     }
+  }
+
+  showZoneBanner(zone) {
+    if (zone) this._showZoneName(zone.name);
   }
 
   get zoneId() {

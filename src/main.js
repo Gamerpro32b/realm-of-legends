@@ -21,7 +21,6 @@ import { LoadingScreen } from './ui/LoadingScreen.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
-
 const loading = new LoadingScreen();
 
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
@@ -114,77 +113,7 @@ const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisi
 });
 game.addSystem(playerSystem);
 
-// Zone gate / boundary manager
-const chunkManager = new ChunkManager(game, {
-  terrain: terrainSystem,
-  trees: treeSystem,
-  rocks: rockSystem,
-  grass: grassSystem,
-  collisions: collisionsSystem,
-  zones: zoneSystem,
-}, {
-  triggerDistance: 92,
-});
-
-chunkManager.onZoneBoundary = (nextZone, prevZone) => {
-  // Show loading screen and switch zone
-  loading.show(
-    `Entering ${nextZone.name}`,
-    nextZone.climate.toUpperCase() + ' climate'
-  );
-
-  // Freeze player input during load
-  playerSystem.input.x = 0;
-  playerSystem.input.y = 0;
-
-  loading.animateProgress(1600, () => {
-    // Move player to center-ish of new zone (with a tiny random offset)
-    playerSystem.position.x = nextZone.x + (Math.random() - 0.5) * 20;
-    playerSystem.position.z = nextZone.z + (Math.random() - 0.5) * 20;
-    playerSystem.position.y = terrainSystem.heightAt(playerSystem.position.x, playerSystem.position.z) + 2;
-
-    // Recenter terrain + vegetation around the new zone center
-    if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
-    terrainSystem.rebuildAt(nextZone.x, nextZone.z);
-    treeSystem.recenterAt(nextZone.x, nextZone.z);
-    rockSystem.recenterAt(nextZone.x, nextZone.z);
-    grassSystem.recenterAt(nextZone.x, nextZone.z);
-
-    // Force zone update
-    zoneSystem.currentZone = nextZone;
-
-    // Update weather button label
-    const allowed = zoneSystem.getAllowedWeather();
-    if (!allowed.includes(weatherSystem.state)) {
-      weatherSystem.setWeather(allowed[0] || 'clear');
-      weatherBtn.textContent = 'Weather: ' + (weatherSystem.state.charAt(0).toUpperCase() + weatherSystem.state.slice(1));
-    }
-
-    setTimeout(() => {
-      loading.hide();
-    }, 150);
-  });
-};
-game.addSystem(chunkManager);
-
-const joystick = new VirtualJoystick();
-game.addSystem(joystick);
-
-const wireSystem = {
-  update() {
-    playerSystem.input.x = joystick.x;
-    playerSystem.input.y = joystick.y;
-    cameraSystem.setTarget(
-      new THREE.Vector3(
-        playerSystem.position.x,
-        playerSystem.position.y + 1.6,
-        playerSystem.position.z
-      )
-    );
-  },
-};
-game.addSystem(wireSystem);
-
+// Weather toggle button
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle';
 weatherBtn.textContent = 'Weather: Clear';
@@ -218,6 +147,80 @@ weatherBtn.addEventListener('click', () => {
   weatherBtn.textContent = 'Weather: ' + next.charAt(0).toUpperCase() + next.slice(1);
 });
 document.body.appendChild(weatherBtn);
+
+// Zone gate / boundary manager
+const chunkManager = new ChunkManager(game, {
+  terrain: terrainSystem,
+  trees: treeSystem,
+  rocks: rockSystem,
+  grass: grassSystem,
+  collisions: collisionsSystem,
+  zones: zoneSystem,
+}, {
+  triggerMargin: 5,
+});
+
+chunkManager.onZoneBoundary = (nextZone, prevZone) => {
+  loading.show(
+    `Entering ${nextZone.name}`,
+    nextZone.climate.toUpperCase() + ' climate'
+  );
+
+  playerSystem.input.x = 0;
+  playerSystem.input.y = 0;
+
+  loading.animateProgress(1600, () => {
+    // Move player to center of new zone
+    const tx = nextZone.x + (Math.random() - 0.5) * 20;
+    const tz = nextZone.z + (Math.random() - 0.5) * 20;
+    playerSystem.position.x = tx;
+    playerSystem.position.z = tz;
+    playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
+
+    // Rebuild terrain + vegetation around the new zone center
+    if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
+    terrainSystem.rebuildAt(nextZone.x, nextZone.z);
+    treeSystem.recenterAt(nextZone.x, nextZone.z);
+    rockSystem.recenterAt(nextZone.x, nextZone.z);
+    grassSystem.recenterAt(nextZone.x, nextZone.z);
+
+    // Update current zone + banner
+    zoneSystem.currentZone = nextZone;
+    zoneSystem.showZoneBanner(nextZone);
+
+    // Fix weather if new zone doesn't allow current weather
+    const allowed = zoneSystem.getAllowedWeather();
+    if (!allowed.includes(weatherSystem.state)) {
+      const fallback = allowed[0] || 'clear';
+      weatherSystem.setWeather(fallback);
+      weatherBtn.textContent = 'Weather: ' + fallback.charAt(0).toUpperCase() + fallback.slice(1);
+    }
+
+    setTimeout(() => {
+      loading.hide();
+      chunkManager.finishLoading();
+    }, 150);
+  });
+};
+game.addSystem(chunkManager);
+
+const joystick = new VirtualJoystick();
+game.addSystem(joystick);
+
+const wireSystem = {
+  update() {
+    playerSystem.input.x = joystick.x;
+    playerSystem.input.y = joystick.y;
+    cameraSystem.setTarget(
+      new THREE.Vector3(
+        playerSystem.position.x,
+        playerSystem.position.y + 1.6,
+        playerSystem.position.z
+      )
+    );
+  },
+};
+game.addSystem(wireSystem);
 
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
