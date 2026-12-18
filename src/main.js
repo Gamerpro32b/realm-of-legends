@@ -10,6 +10,7 @@ import { GrassSystem } from './world/Grass.js';
 import { BirdSystem } from './world/Birds.js';
 import { WeatherSystem } from './world/Weather.js';
 import { AmbientParticles } from './world/AmbientParticles.js';
+import { ZoneSystem } from './world/Zones.js';
 import { CollisionsSystem } from './world/Collisions.js';
 import { TimeSystem } from './world/Time.js';
 import { PlayerSystem } from './player/Player.js';
@@ -23,7 +24,7 @@ const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
 
 const timeSystem = new TimeSystem({
-  secondsPerMinute: 0.35,   // fast test speed: full day ~8.4 real min
+  secondsPerMinute: 0.35,   // fast test speed; set to 1 for normal gameplay
   startHour: 8,
 });
 game.addSystem(timeSystem);
@@ -100,6 +101,9 @@ const ambientParticles = new AmbientParticles(game, {
 });
 game.addSystem(ambientParticles);
 
+const zoneSystem = new ZoneSystem(game);
+game.addSystem(zoneSystem);
+
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
   modelPath: '/models/player.glb',
   playerRadius: 0.5,
@@ -124,7 +128,7 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// Weather toggle button
+// Weather toggle button — zone-aware (skips weather not allowed in current zone)
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle';
 weatherBtn.textContent = 'Weather: Clear';
@@ -141,11 +145,19 @@ Object.assign(weatherBtn.style, {
   fontSize: '12px',
   zIndex: '1000',
 });
-const weatherOrder = ['clear', 'rain', 'snow', 'fog'];
-let weatherIdx = 0;
+const fullWeatherOrder = ['clear', 'rain', 'snow', 'fog'];
+
+function nextAllowedWeather(current) {
+  const allowed = zoneSystem.getAllowedWeather();
+  const filtered = fullWeatherOrder.filter(w => allowed.includes(w));
+  if (filtered.length === 0) return 'clear';
+  let idx = filtered.indexOf(current);
+  idx = (idx + 1) % filtered.length;
+  return filtered[idx];
+}
+
 weatherBtn.addEventListener('click', () => {
-  weatherIdx = (weatherIdx + 1) % weatherOrder.length;
-  const next = weatherOrder[weatherIdx];
+  const next = nextAllowedWeather(weatherSystem.state);
   weatherSystem.setWeather(next);
   weatherBtn.textContent = 'Weather: ' + next.charAt(0).toUpperCase() + next.slice(1);
 });
@@ -218,6 +230,7 @@ const debugSystem = {
       `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
       `time: ${timeStr}\n` +
       `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
+      `zone: ${zoneSystem.zoneId}\n` +
       `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)}, snow ${weatherSystem.snowAmount.toFixed(2)})\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
@@ -229,5 +242,6 @@ const debugSystem = {
 game.addSystem(debugSystem);
 
 window.__weather = weatherSystem;
+window.__zones = zoneSystem;
 
 game.start();
