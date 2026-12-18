@@ -9,6 +9,7 @@ import { RockSystem } from './world/Rocks.js';
 import { GrassSystem } from './world/Grass.js';
 import { BirdSystem } from './world/Birds.js';
 import { WeatherSystem } from './world/Weather.js';
+import { AmbientParticles } from './world/AmbientParticles.js';
 import { CollisionsSystem } from './world/Collisions.js';
 import { TimeSystem } from './world/Time.js';
 import { PlayerSystem } from './player/Player.js';
@@ -92,6 +93,13 @@ const weatherSystem = new WeatherSystem(game, {
 });
 game.addSystem(weatherSystem);
 
+const ambientParticles = new AmbientParticles(game, {
+  count: 120,
+  areaSize: 32,
+  height: 8,
+});
+game.addSystem(ambientParticles);
+
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
   modelPath: '/models/player.glb',
   playerRadius: 0.5,
@@ -116,7 +124,7 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// === Weather toggle button (top-right, under View: Medium) ===
+// Weather toggle button
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle';
 weatherBtn.textContent = 'Weather: Clear';
