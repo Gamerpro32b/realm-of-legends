@@ -8,6 +8,7 @@ import { TreeSystem } from './world/Trees.js';
 import { RockSystem } from './world/Rocks.js';
 import { GrassSystem } from './world/Grass.js';
 import { BirdSystem } from './world/Birds.js';
+import { WeatherSystem } from './world/Weather.js';
 import { CollisionsSystem } from './world/Collisions.js';
 import { TimeSystem } from './world/Time.js';
 import { PlayerSystem } from './player/Player.js';
@@ -21,8 +22,8 @@ const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
 
 const timeSystem = new TimeSystem({
-  secondsPerMinute: 0.1,
-  startHour: 22,
+  secondsPerMinute: 1,
+  startHour: 8,
 });
 game.addSystem(timeSystem);
 
@@ -84,6 +85,12 @@ const birdSystem = new BirdSystem(game, {
 });
 game.addSystem(birdSystem);
 birdSystem.load();
+
+const weatherSystem = new WeatherSystem(game, {
+  initialState: 'clear',
+  blendSpeed: 0.4,
+});
+game.addSystem(weatherSystem);
 
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
   modelPath: '/models/player.glb',
@@ -176,6 +183,7 @@ const debugSystem = {
       `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
       `time: ${timeStr}\n` +
       `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
+      `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)})\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
       `camYaw: ${cameraSystem.yaw.toFixed(2)}\n` +
@@ -184,5 +192,8 @@ const debugSystem = {
   },
 };
 game.addSystem(debugSystem);
+
+// Expose for quick testing in browser console (optional)
+window.__weather = weatherSystem;
 
 game.start();
