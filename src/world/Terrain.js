@@ -2,7 +2,9 @@ import * as THREE from 'three';
 
 /**
  * TerrainSystem — procedural 200x200 terrain with red-earth vertex colors.
- * Supports shifting the chunk center via rebuildAt(cx, cz) without leaking GPU memory.
+ * World-space continuous noise: heightAt(x, z) returns the same height for
+ * the same world coords no matter where the chunk center is.
+ * rebuildAt(cx, cz) recenters the mesh around (cx, cz) without visual jumps.
  */
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -25,16 +27,18 @@ export class TerrainSystem {
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
 
-    // Red-earth palette (African savannah soil)
     const lowColor = new THREE.Color(0x6b3410);
     const midColor = new THREE.Color(0x8b4513);
     const highColor = new THREE.Color(0xa0522d);
     const tempColor = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i) + this.centerX;
-      const z = pos.getZ(i) + this.centerZ;
-      const y = this._noiseHeight(x, z);
+      const localX = pos.getX(i);
+      const localZ = pos.getZ(i);
+      const worldX = localX + this.centerX;
+      const worldZ = localZ + this.centerZ;
+
+      const y = this._noiseHeight(worldX, worldZ);
       pos.setY(i, y);
 
       const t = THREE.MathUtils.clamp(y / this.maxHeight, 0, 1);
@@ -66,7 +70,7 @@ export class TerrainSystem {
     this.game.scene.add(this.mesh);
   }
 
-  /** Deterministic pseudo-noise height for any world x,z */
+  /** World-space continuous noise: same (x,z) → always same height */
   _noiseHeight(x, z) {
     const s1 = Math.sin(x * 0.03) * Math.cos(z * 0.03) * 4.0;
     const s2 = Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.05 + 2.1) * 2.0;
@@ -75,14 +79,14 @@ export class TerrainSystem {
     return Math.max(0, Math.min(this.maxHeight, h));
   }
 
-  /** Public height query used by player, trees, rocks, grass */
   heightAt(worldX, worldZ) {
     return this._noiseHeight(worldX, worldZ);
   }
 
   /**
-   * Shift the terrain chunk center to (cx, cz).
-   * Updates vertex positions & colors in-place (no new geometry allocation).
+   * Recenter mesh at (cx, cz) in world coords.
+   * The mesh geometry stays local (-100..+100), but we recompute heights
+   * from world-space noise so the shape matches seamlessly.
    */
   rebuildAt(cx, cz) {
     this.centerX = cx;

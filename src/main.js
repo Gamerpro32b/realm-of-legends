@@ -17,9 +17,12 @@ import { TimeSystem } from './world/Time.js';
 import { PlayerSystem } from './player/Player.js';
 import { VirtualJoystick } from './player/Joystick.js';
 import { assetManager } from './assets/AssetManager.js';
+import { LoadingScreen } from './ui/LoadingScreen.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
+
+const loading = new LoadingScreen();
 
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
@@ -111,17 +114,57 @@ const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisi
 });
 game.addSystem(playerSystem);
 
-// Chunk streaming manager (keeps 200x200 active around player, enables big zones)
+// Zone gate / boundary manager
 const chunkManager = new ChunkManager(game, {
   terrain: terrainSystem,
   trees: treeSystem,
   rocks: rockSystem,
   grass: grassSystem,
   collisions: collisionsSystem,
+  zones: zoneSystem,
 }, {
-  chunkSize: 200,
-  shiftThreshold: 45,
+  triggerDistance: 92,
 });
+
+chunkManager.onZoneBoundary = (nextZone, prevZone) => {
+  // Show loading screen and switch zone
+  loading.show(
+    `Entering ${nextZone.name}`,
+    nextZone.climate.toUpperCase() + ' climate'
+  );
+
+  // Freeze player input during load
+  playerSystem.input.x = 0;
+  playerSystem.input.y = 0;
+
+  loading.animateProgress(1600, () => {
+    // Move player to center-ish of new zone (with a tiny random offset)
+    playerSystem.position.x = nextZone.x + (Math.random() - 0.5) * 20;
+    playerSystem.position.z = nextZone.z + (Math.random() - 0.5) * 20;
+    playerSystem.position.y = terrainSystem.heightAt(playerSystem.position.x, playerSystem.position.z) + 2;
+
+    // Recenter terrain + vegetation around the new zone center
+    if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
+    terrainSystem.rebuildAt(nextZone.x, nextZone.z);
+    treeSystem.recenterAt(nextZone.x, nextZone.z);
+    rockSystem.recenterAt(nextZone.x, nextZone.z);
+    grassSystem.recenterAt(nextZone.x, nextZone.z);
+
+    // Force zone update
+    zoneSystem.currentZone = nextZone;
+
+    // Update weather button label
+    const allowed = zoneSystem.getAllowedWeather();
+    if (!allowed.includes(weatherSystem.state)) {
+      weatherSystem.setWeather(allowed[0] || 'clear');
+      weatherBtn.textContent = 'Weather: ' + (weatherSystem.state.charAt(0).toUpperCase() + weatherSystem.state.slice(1));
+    }
+
+    setTimeout(() => {
+      loading.hide();
+    }, 150);
+  });
+};
 game.addSystem(chunkManager);
 
 const joystick = new VirtualJoystick();
@@ -142,7 +185,6 @@ const wireSystem = {
 };
 game.addSystem(wireSystem);
 
-// Weather toggle button — zone-aware
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle';
 weatherBtn.textContent = 'Weather: Clear';
@@ -245,7 +287,6 @@ const debugSystem = {
       `time: ${timeStr}\n` +
       `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
       `zone: ${zoneSystem.zoneId}\n` +
-      `chunk: (${chunkManager.currentChunkX}, ${chunkManager.currentChunkZ})\n` +
       `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)}, snow ${weatherSystem.snowAmount.toFixed(2)})\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +

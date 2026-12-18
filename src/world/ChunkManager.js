@@ -1,28 +1,22 @@
-import * as THREE from 'three';
-
 /**
- * ChunkManager — infinite/streamed chunk shifter for Android performance.
- * Keeps one active 200x200 chunk centered around the player.
- * When player moves > threshold from chunk center, shifts the chunk grid
- * and triggers a rebuild of terrain, vegetation and collisions seamlessly.
+ * ChunkManager — now acts as a ZoneGateManager.
+ * Does NOT shift terrain silently anymore (that caused the fast-moving bug).
+ * Instead, it detects when the player crosses the current zone boundary and
+ * exposes a callback so main.js can show a Loading Screen and switch zones.
  */
 export class ChunkManager {
   constructor(game, systems, options = {}) {
     this.game = game;
-    this.systems = systems; // { terrain, trees, rocks, grass, collisions }
-    this.chunkSize = options.chunkSize ?? 200;
-    this.shiftThreshold = options.shiftThreshold ?? 45; // shift when player is 45m from chunk center
+    this.systems = systems; // { terrain, trees, rocks, grass, collisions, zones }
+    this.triggerDistance = options.triggerDistance ?? 92; // near edge of 200x200
 
-    this.currentChunkX = 0;
-    this.currentChunkZ = 0;
-    this.centerX = 0;
-    this.centerZ = 0;
     this._player = null;
-    this._shifting = false;
+    this._cooldown = 0;
+    this._pendingZone = null;
   }
 
-  update(_delta, _elapsed) {
-    if (this._shifting) return;
+  update(delta, _elapsed) {
+    if (this._cooldown > 0) this._cooldown -= delta;
 
     if (!this._player) {
       this._player = this.game.systems.find(
@@ -34,52 +28,39 @@ export class ChunkManager {
     const px = this._player.position.x;
     const pz = this._player.position.z;
 
-    const dx = px - this.centerX;
-    const dz = pz - this.centerZ;
+    // If we have zones, check if player left current zone boundary
+    const zones = this.systems.zones;
+    if (!zones || !zones.currentZone) return;
 
-    if (Math.abs(dx) > this.shiftThreshold || Math.abs(dz) > this.shiftThreshold) {
-      this._shiftChunk(px, pz);
+    const z = zones.currentZone;
+    const halfW = z.width / 2;
+    const halfD = z.depth / 2;
+
+    // Check if player is outside the current zone rectangle
+    const outX = px < z.x - halfW || px > z.x + halfW;
+    const outZ = pz < z.z - halfD || pz > z.z + halfD;
+
+    if ((outX || outZ) && this._cooldown <= 0) {
+      // Find the zone the player entered
+      let nextZone = null;
+      for (const candidate of zones.zones) {
+        if (candidate === z) continue;
+        const cw = candidate.width / 2;
+        const cd = candidate.depth / 2;
+        if (px >= candidate.x - cw && px <= candidate.x + cw &&
+            pz >= candidate.z - cd && pz <= candidate.z + cd) {
+          nextZone = candidate;
+          break;
+        }
+      }
+
+      if (nextZone) {
+        this._pendingZone = nextZone;
+        this._cooldown = 3.0; // prevent immediate re-trigger
+        if (this.onZoneBoundary) {
+          this.onZoneBoundary(nextZone, z);
+        }
+      }
     }
-  }
-
-  async _shiftChunk(px, pz) {
-    this._shifting = true;
-
-    // Snap new chunk center to chunkSize grid
-    const newCenterX = Math.round(px / this.chunkSize) * this.chunkSize;
-    const newCenterZ = Math.round(pz / this.chunkSize) * this.chunkSize;
-
-    this.centerX = newCenterX;
-    this.centerZ = newCenterZ;
-    this.currentChunkX = newCenterX / this.chunkSize;
-    this.currentChunkZ = newCenterZ / this.chunkSize;
-
-    console.log(`[ChunkManager] Shifting to chunk (${this.currentChunkX}, ${this.currentChunkZ}) at world (${newCenterX}, ${newCenterZ})`);
-
-    const { terrain, trees, rocks, grass, collisions } = this.systems;
-
-    // 1. Clear old collision obstacles
-    if (collisions && collisions.obstacles) {
-      collisions.obstacles.length = 0;
-    }
-
-    // 2. Rebuild terrain around new center
-    if (terrain && terrain.rebuildAt) {
-      terrain.rebuildAt(newCenterX, newCenterZ);
-    }
-
-    // 3. Reload/re-center vegetation systems around new center
-    if (trees && trees.recenterAt) {
-      trees.recenterAt(newCenterX, newCenterZ);
-    }
-    if (rocks && rocks.recenterAt) {
-      rocks.recenterAt(newCenterX, newCenterZ);
-    }
-    if (grass && grass.recenterAt) {
-      grass.recenterAt(newCenterX, newCenterZ);
-    }
-
-    // Small delay to let GPU settle, avoids hitch
-    this._shifting = false;
   }
 }
