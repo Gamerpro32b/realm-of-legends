@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 
 /**
- * GrassSystem — scatters grass with real per-instance culling.
- * Uses optimized meshopt-compressed GLB files.
+ * GrassSystem — scatters grass with real per-instance culling and wind sway.
+ * Uses optimized meshopt-compressed GLB files (dequantized before instancing).
  */
 export class GrassSystem {
   constructor(game, terrainSystem, options = {}) {
@@ -26,6 +26,13 @@ export class GrassSystem {
     this._placementTypes = [];
     this._cullTimer = 0;
     this._dummy = new THREE.Object3D();
+
+    // Wind uniforms shared across all grass materials
+    this._windTime = { value: 0 };
+    this._windStrength = { value: 0.35 };
+
+    // Find WeatherSystem lazily
+    this._weather = null;
   }
 
   async load() {
@@ -43,6 +50,7 @@ export class GrassSystem {
             o.castShadow = false;
             o.receiveShadow = true;
             o.material = o.material.clone();
+            this._patchMaterialForWind(o.material);
           }
         });
       });
@@ -54,6 +62,86 @@ export class GrassSystem {
     } catch (err) {
       console.error('[GrassSystem] Failed:', err);
     }
+  }
+
+  /**
+   * Convert normalized (meshopt) geometry attributes to Float32.
+   */
+  _dequantGeo(geo) {
+    const g = geo.clone();
+
+    const pos = g.getAttribute('position');
+    if (pos && pos.normalized) {
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        arr[i * 3 + 0] = pos.getX(i);
+        arr[i * 3 + 1] = pos.getY(i);
+        arr[i * 3 + 2] = pos.getZ(i);
+      }
+      g.setAttribute('position', new THREE.BufferAttribute(arr, 3, false));
+    }
+
+    const nrm = g.getAttribute('normal');
+    if (nrm && nrm.normalized) {
+      const arr = new Float32Array(nrm.count * 3);
+      for (let i = 0; i < nrm.count; i++) {
+        arr[i * 3 + 0] = nrm.getX(i);
+        arr[i * 3 + 1] = nrm.getY(i);
+        arr[i * 3 + 2] = nrm.getZ(i);
+      }
+      g.setAttribute('normal', new THREE.BufferAttribute(arr, 3, false));
+    }
+
+    for (const name of ['uv', 'uv2', 'color']) {
+      const a = g.getAttribute(name);
+      if (a && a.normalized) {
+        const itemSize = a.itemSize;
+        const arr = new Float32Array(a.count * itemSize);
+        for (let i = 0; i < a.count; i++) {
+          for (let k = 0; k < itemSize; k++) {
+            arr[i * itemSize + k] = a.getComponent(i, k);
+          }
+        }
+        g.setAttribute(name, new THREE.BufferAttribute(arr, itemSize, false));
+      }
+    }
+
+    return g;
+  }
+
+  /**
+   * Inject a simple wind vertex sway into the material.
+   * Sway is stronger at the top of the blade (local Y).
+   */
+  _patchMaterialForWind(material) {
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = this._windTime;
+      shader.uniforms.uWindStrength = this._windStrength;
+
+      shader.vertexShader =
+        'uniform float uWindTime;\n' +
+        'uniform float uWindStrength;\n' +
+        shader.vertexShader;
+
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        {
+          // World-ish sway based on instance position + time
+          vec3 wPos = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float phase = wPos.x * 0.5 + wPos.z * 0.5;
+          float sway = sin(uWindTime * 1.8 + phase) * 0.5
+                     + sin(uWindTime * 3.3 + phase * 1.7) * 0.25;
+          // Bend more at top of blade (local Y)
+          float bend = max(transformed.y, 0.0) * uWindStrength * 0.35;
+          transformed.x += sway * bend;
+          transformed.z += cos(uWindTime * 1.4 + phase) * bend * 0.6;
+        }
+        `
+      );
+    };
+    material.needsUpdate = true;
   }
 
   _generatePlacements() {
@@ -82,7 +170,13 @@ export class GrassSystem {
     template.traverse((o) => { if (o.isMesh) meshes.push(o); });
 
     for (const mesh of meshes) {
-      const inst = new THREE.InstancedMesh(mesh.geometry, mesh.material, filtered.length);
+      // Dequantize geometry before creating InstancedMesh
+      const geo = this._dequantGeo(mesh.geometry);
+      geo.applyMatrix4(mesh.matrixWorld);
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      const inst = new THREE.InstancedMesh(geo, mesh.material, filtered.length);
       inst.castShadow = false;
       inst.receiveShadow = true;
       inst.frustumCulled = false;
@@ -125,6 +219,24 @@ export class GrassSystem {
   }
 
   update(delta, _elapsed) {
+    this._windTime.value += delta;
+
+    if (!this._weather) {
+      this._weather = this.game.systems.find(
+        s => s.constructor && s.constructor.name === 'WeatherSystem'
+      );
+    }
+
+    if (this._weather) {
+      // Base gentle breeze = 0.35, stronger with rain/snow/fog
+      const w = this._weather.wind || 0;
+      const rainBoost = (this._weather.rainAmount || 0) * 1.2;
+      const snowBoost = (this._weather.snowAmount || 0) * 0.8;
+      const target = 0.35 + w * 0.4 + rainBoost + snowBoost;
+      // Smooth towards target
+      this._windStrength.value += (target - this._windStrength.value) * Math.min(1, delta * 2);
+    }
+
     this._cullTimer += delta;
     if (this._cullTimer >= this.cullInterval) {
       this._cullTimer = 0;
