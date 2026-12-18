@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 import { makeCheapTree } from './LODHelper.js';
 
+/**
+ * TreeSystem — instanced LOD trees with wind-safe geometry.
+ * Village core (radius 65m around 0,0): only 4 trees.
+ * Outside: remaining trees up to total count.
+ */
 export class TreeSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
@@ -19,6 +24,9 @@ export class TreeSystem {
     this.lod1Dist = options.lod1Dist ?? 40;
     this.cullInterval = options.cullInterval ?? 0.25;
 
+    this.villageRadius = 65;
+    this.villageTreeCount = 4;
+
     this.centerX = 0;
     this.centerZ = 0;
 
@@ -29,8 +37,6 @@ export class TreeSystem {
     this._cullTimer = 0;
     this._dummy = new THREE.Object3D();
     this._lod0BakeScale = 1;
-    this._lod0Height = 1;
-    this._lod1Height = 1;
   }
 
   async load() {
@@ -51,8 +57,6 @@ export class TreeSystem {
       cheap.updateMatrixWorld(true);
       const lod1Height = this._measureHeightAfterDequant(cheap);
 
-      this._lod0Height = lod0Height;
-      this._lod1Height = lod1Height;
       this._lod0BakeScale = lod1Height / lod0Height;
 
       this._generatePlacements(this.centerX, this.centerZ);
@@ -121,20 +125,39 @@ export class TreeSystem {
 
   _generatePlacements(cx, cz) {
     const places = [];
-    const tries = this.count * 8;
-    for (let i = 0; i < tries && places.length < this.count; i++) {
+    const totalTarget = this.count;
+    const villageTarget = this.villageTreeCount;
+    const villageSq = this.villageRadius * this.villageRadius;
+
+    let villagePlaced = 0;
+    let outsidePlaced = 0;
+    const outsideTarget = totalTarget - villageTarget;
+    const tries = totalTarget * 8;
+
+    for (let i = 0; i < tries && places.length < totalTarget; i++) {
       const x = cx + (Math.random() - 0.5) * this.areaSize;
       const z = cz + (Math.random() - 0.5) * this.areaSize;
+      const distSq = x * x + z * z;
+
+      const inVillage = (cx === 0 && cz === 0) ? distSq < villageSq : false;
+
+      if (inVillage && villagePlaced >= villageTarget) continue;
+      if (!inVillage && outsidePlaced >= outsideTarget) continue;
+
       let ok = true;
       for (const p of places) {
         const dx = p.x - x, dz = p.z - z;
         if (dx * dx + dz * dz < this.minSpacing * this.minSpacing) { ok = false; break; }
       }
       if (!ok) continue;
+
       const y = this.terrain.heightAt(x, z);
       const scale = 0.85 + Math.random() * 0.5;
       const rotY = Math.random() * Math.PI * 2;
       places.push({ x, y, z, scale, rotY });
+
+      if (inVillage) villagePlaced++;
+      else outsidePlaced++;
     }
     this._placements = places;
   }

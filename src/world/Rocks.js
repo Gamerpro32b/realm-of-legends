@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 
 /**
- * RockSystem — instanced rocks with meshopt dequantization and chunk recentering.
+ * RockSystem — instanced rocks with meshopt dequantization.
+ * 0 rocks inside the village radius (70m around 0,0); 60 outside.
  */
 export class RockSystem {
   constructor(game, terrainSystem, options = {}) {
@@ -18,6 +19,8 @@ export class RockSystem {
     this.collisions = options.collisions ?? null;
     this.cullDistance = options.cullDistance ?? 20;
     this.cullInterval = options.cullInterval ?? 0.25;
+
+    this.villageKeepOutRadius = 70; // no rocks inside this radius around (0,0)
 
     this.centerX = 0;
     this.centerZ = 0;
@@ -92,9 +95,17 @@ export class RockSystem {
   _generatePlacements(cx, cz) {
     const places = [];
     const tries = this.count * 8;
+    const keepOutSq = this.villageKeepOutRadius * this.villageKeepOutRadius;
+
     for (let i = 0; i < tries && places.length < this.count; i++) {
       const x = cx + (Math.random() - 0.5) * this.areaSize;
       const z = cz + (Math.random() - 0.5) * this.areaSize;
+
+      // Skip rocks near village center (0,0)
+      if (cx === 0 && cz === 0) {
+        if (x * x + z * z < keepOutSq) continue;
+      }
+
       let ok = true;
       for (const p of places) {
         const dx = p.x - x, dz = p.z - z;

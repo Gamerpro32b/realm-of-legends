@@ -5,14 +5,14 @@ import { assetManager } from '../assets/AssetManager.js';
 /**
  * VillageSystem — Yoruba-inspired Starting Village built from zone.json.
  * FIXES:
- *  - Removed big brown circle + merged path planes (was causing "drowning" look)
- *  - All mud walls across ALL compounds → 1 merged mesh (1 draw call)
- *  - All thatch roofs across ALL compounds → 1 merged mesh (1 draw call)
- *  - All wooden parts across ALL compounds → 1 merged mesh (1 draw call)
- *  - All dark parts (doors/forge/anvil) → 1 merged mesh (1 draw call)
- *  - All dirt plots → 1 merged mesh (1 draw call)
- *  - Huts from house_1.glb → 1 InstancedMesh (1 draw call)
- * Result: ~6–8 draw calls total for the whole village.
+ *  - Removed big brown circle plaza + merged path planes (terrain texture handles paths/ground now)
+ *  - All mud walls across ALL compounds → 1 merged mesh
+ *  - All thatch roofs across ALL compounds → 1 merged mesh
+ *  - All wooden parts across ALL compounds → 1 merged mesh
+ *  - All dark parts (doors/forge/anvil) → 1 merged mesh
+ *  - All dirt plots → 1 merged mesh
+ *  - Huts from house_1.glb → 1 InstancedMesh
+ * Result: ~6 draw calls total for the whole village.
  */
 export class VillageSystem {
   constructor(game, terrainSystem, collisionsSystem, zoneConfig) {
@@ -44,7 +44,6 @@ export class VillageSystem {
       map: this._texDirt, color: 0xffffff, roughness: 1.0, metalness: 0.0,
     });
 
-    // Accumulators so we merge all parts across all compounds into 1 mesh per material
     this._allMud = [];
     this._allThatch = [];
     this._allWood = [];
@@ -63,7 +62,6 @@ export class VillageSystem {
       this._buildMainHuts(cfg.buildings || []);
     }
 
-    // Accumulate all procedural compound/prop parts
     this._buildElderCompound(0, -26);
     this._buildMarketStalls(24, 4);
     this._buildBlacksmith(20, 18);
@@ -76,14 +74,12 @@ export class VillageSystem {
     this._buildLivestockPen(-30, 20);
     this._buildCookingArea(0, 0);
 
-    // Now merge ALL accumulated parts into 5 meshes total
     this._addMerged(this._allMud, this._matMud, true);
     this._addMerged(this._allThatch, this._matThatch, true);
     this._addMerged(this._allWood, this._matWood, true);
     this._addMerged(this._allDark, this._matDark, false);
     this._addMerged(this._allDirt, this._matDirt, false);
 
-    // Clear accumulators to release references
     this._allMud = [];
     this._allThatch = [];
     this._allWood = [];
