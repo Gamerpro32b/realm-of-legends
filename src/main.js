@@ -88,7 +88,7 @@ birdSystem.load();
 
 const weatherSystem = new WeatherSystem(game, {
   initialState: 'clear',
-  blendSpeed: 0.4,
+  blendSpeed: 0.6,
 });
 game.addSystem(weatherSystem);
 
@@ -115,6 +115,33 @@ const wireSystem = {
   },
 };
 game.addSystem(wireSystem);
+
+// === Weather toggle button (top-right, under View: Medium) ===
+const weatherBtn = document.createElement('button');
+weatherBtn.id = 'weather-toggle';
+weatherBtn.textContent = 'Weather: Clear';
+Object.assign(weatherBtn.style, {
+  position: 'fixed',
+  top: '52px',
+  right: '10px',
+  padding: '8px 12px',
+  background: 'rgba(0,0,0,0.7)',
+  color: '#fff',
+  border: '1px solid #fff',
+  borderRadius: '6px',
+  fontFamily: 'monospace',
+  fontSize: '12px',
+  zIndex: '1000',
+});
+const weatherOrder = ['clear', 'rain', 'snow', 'fog'];
+let weatherIdx = 0;
+weatherBtn.addEventListener('click', () => {
+  weatherIdx = (weatherIdx + 1) % weatherOrder.length;
+  const next = weatherOrder[weatherIdx];
+  weatherSystem.setWeather(next);
+  weatherBtn.textContent = 'Weather: ' + next.charAt(0).toUpperCase() + next.slice(1);
+});
+document.body.appendChild(weatherBtn);
 
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
@@ -183,7 +210,7 @@ const debugSystem = {
       `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
       `time: ${timeStr}\n` +
       `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
-      `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)})\n` +
+      `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)}, snow ${weatherSystem.snowAmount.toFixed(2)})\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
       `camYaw: ${cameraSystem.yaw.toFixed(2)}\n` +
@@ -193,7 +220,6 @@ const debugSystem = {
 };
 game.addSystem(debugSystem);
 
-// Expose for quick testing in browser console (optional)
 window.__weather = weatherSystem;
 
 game.start();
