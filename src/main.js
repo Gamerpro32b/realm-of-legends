@@ -153,7 +153,6 @@ weatherBtn.addEventListener('click', () => {
 });
 document.body.appendChild(weatherBtn);
 
-// Zone gate / boundary manager
 const chunkManager = new ChunkManager(game, {
   terrain: terrainSystem,
   trees: treeSystem,
@@ -324,21 +323,18 @@ window.__save = saveManager;
 (async () => {
   await zoneSystem.init();
 
-  // Apply starting village terrain colors/height from zone.json
   const startZone = zoneSystem.getZoneById('starting_village') || zoneSystem.zones[0];
   if (startZone && startZone.config) {
     terrainSystem.setZoneTerrain(startZone.config.terrain);
     terrainSystem.rebuildAt(startZone.x, startZone.z);
   }
 
-  // Build village buildings/props from zone.json
   if (startZone && startZone.config) {
     villageSystem = new VillageSystem(game, terrainSystem, collisionsSystem, startZone.config);
     await villageSystem.load();
     game.addSystem(villageSystem);
   }
 
-  // Start player near village center so you see the village immediately
   playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
 
   game.start();
