@@ -23,7 +23,7 @@ const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
 
 const timeSystem = new TimeSystem({
-  secondsPerMinute: 1,
+  secondsPerMinute: 0.35,   // fast test speed: full day ~8.4 real min
   startHour: 8,
 });
 game.addSystem(timeSystem);
