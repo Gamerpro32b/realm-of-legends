@@ -1,0 +1,19 @@
+{
+  "id": "ancient_rainforest",
+  "name": "Ancient Rainforest",
+  "description": "Dense green canopy, towering trunks, and tropical rain.",
+  "lore": "Older than any kingdom, the rainforest hides ruins swallowed by roots.",
+  "tip": "Stay near clearings. Shadows move in the canopy.",
+  "climate": "rainforest",
+  "allowedWeather": ["rain", "fog", "clear"],
+  "size": { "width": 800, "depth": 800 },
+  "playablePatch": { "width": 190, "depth": 190 },
+  "spawn": { "x": 300, "z": 0 },
+  "terrain": { "lowColor": 2047263, "midColor": 3101743, "highColor": 4157759, "maxHeight": 18 },
+  "vegetation": { "treeCount": 80, "rockCount": 25, "grassCount": 250 },
+  "buildings": [],
+  "props": [],
+  "entryPoints": [],
+  "exitPoints": [],
+  "pois": []
+}

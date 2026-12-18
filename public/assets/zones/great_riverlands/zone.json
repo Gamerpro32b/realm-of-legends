@@ -1,0 +1,19 @@
+{
+  "id": "great_riverlands",
+  "name": "Great Riverlands",
+  "description": "Wide brown waters winding past reeds and mudbanks.",
+  "lore": "The river feeds every village downstream.",
+  "tip": "Wade carefully — riverbanks hide deep mud.",
+  "climate": "riverlands",
+  "allowedWeather": ["clear", "rain", "fog"],
+  "size": { "width": 800, "depth": 800 },
+  "playablePatch": { "width": 190, "depth": 190 },
+  "spawn": { "x": 0, "z": 300 },
+  "terrain": { "lowColor": 4008470, "midColor": 6041892, "highColor": 8018994, "maxHeight": 10 },
+  "vegetation": { "treeCount": 35, "rockCount": 45, "grassCount": 350 },
+  "buildings": [],
+  "props": [],
+  "entryPoints": [],
+  "exitPoints": [],
+  "pois": []
+}

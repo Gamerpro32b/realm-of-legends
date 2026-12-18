@@ -1,0 +1,44 @@
+{
+  "id": "starting_village",
+  "name": "Starting Village",
+  "description": "A quiet settlement on the edge of the frontier. Red-earth paths, thatched huts, and the smell of woodsmoke.",
+  "lore": "The elders say this village was founded beside the old baobab tree generations ago, where travellers rested before entering the wild lands.",
+  "tip": "Talk to villagers to learn where the wildlife hides and how to survive the frontier.",
+  "climate": "village",
+  "allowedWeather": ["clear", "fog"],
+  "size": { "width": 500, "depth": 500 },
+  "playablePatch": { "width": 190, "depth": 190 },
+  "spawn": { "x": 0, "z": 0 },
+  "terrain": {
+    "lowColor": 7033872,
+    "midColor": 9123091,
+    "highColor": 10506797,
+    "maxHeight": 12
+  },
+  "vegetation": {
+    "treeCount": 30,
+    "rockCount": 40,
+    "grassCount": 150
+  },
+  "buildings": [
+    { "id": "hut_1", "type": "hut", "x": 15.6, "z": 0, "rotY": 1.57, "scale": 1.0 },
+    { "id": "hut_2", "type": "hut", "x": 11.0, "z": 11.0, "rotY": 2.36, "scale": 1.0 },
+    { "id": "hut_3", "type": "hut", "x": 0, "z": 15.6, "rotY": 3.14, "scale": 1.0 },
+    { "id": "hut_4", "type": "hut", "x": -11.0, "z": 11.0, "rotY": 3.93, "scale": 1.0 },
+    { "id": "hut_5", "type": "hut", "x": -15.6, "z": 0, "rotY": 4.71, "scale": 1.0 },
+    { "id": "hut_6", "type": "hut", "x": -11.0, "z": -11.0, "rotY": 5.50, "scale": 1.0 },
+    { "id": "hut_7", "type": "hut", "x": 0, "z": -15.6, "rotY": 0, "scale": 1.0 },
+    { "id": "hut_8", "type": "hut", "x": 11.0, "z": -11.0, "rotY": 0.79, "scale": 1.0 }
+  ],
+  "props": [
+    { "id": "fire_pit", "type": "fire_pit", "x": 0, "z": 0 },
+    { "id": "gate_south", "type": "gate", "x": 0, "z": 24, "rotY": 0 }
+  ],
+  "entryPoints": [
+    { "id": "from_savannah", "x": 0, "z": -80, "facing": 0 }
+  ],
+  "exitPoints": [
+    { "id": "to_savannah", "x": -90, "z": 0, "targetZone": "golden_savannah" }
+  ],
+  "pois": []
+}

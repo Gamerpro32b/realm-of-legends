@@ -1,0 +1,19 @@
+{
+  "id": "golden_savannah",
+  "name": "Golden Savannah",
+  "description": "Endless dry grass under a burning sky.",
+  "lore": "In the dry season the savannah turns gold.",
+  "tip": "Watch for wildlife tracks near waterholes.",
+  "climate": "savannah",
+  "allowedWeather": ["clear", "rain", "fog"],
+  "size": { "width": 1000, "depth": 1000 },
+  "playablePatch": { "width": 190, "depth": 190 },
+  "spawn": { "x": -300, "z": 0 },
+  "terrain": { "lowColor": 9142044, "midColor": 11570476, "highColor": 13934615, "maxHeight": 14 },
+  "vegetation": { "treeCount": 20, "rockCount": 30, "grassCount": 300 },
+  "buildings": [],
+  "props": [],
+  "entryPoints": [],
+  "exitPoints": [],
+  "pois": []
+}
