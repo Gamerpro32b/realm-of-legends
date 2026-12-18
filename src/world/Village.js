@@ -4,9 +4,10 @@ import { assetManager } from '../assets/AssetManager.js';
 
 /**
  * VillageSystem — Yoruba-inspired Starting Village built from zone.json.
- * Uses house_1.glb (optimized 20KB) for the main family huts,
- * plus procedural compounds/props (elder, market, blacksmith, hunter,
- * gate, notice board, well, granaries, farms, livestock pen, cooking area).
+ * Performance fixes:
+ *  - All meshes inside house_1.glb are merged into ONE geometry → 1 InstancedMesh (1 call)
+ *  - All dirt path segments merged into ONE geometry → 1 draw call
+ *  - All wood/mud/thatch props merged into 3 draw calls total
  */
 export class VillageSystem {
   constructor(game, terrainSystem, collisionsSystem, zoneConfig) {
@@ -43,7 +44,6 @@ export class VillageSystem {
     if (this._built || !this.zoneConfig) return;
     const cfg = this.zoneConfig;
 
-    // Try to load real house_1.glb first, fall back to procedural huts if it fails
     try {
       await this._loadHouseModel(cfg.buildings || []);
     } catch (err) {
@@ -63,10 +63,44 @@ export class VillageSystem {
     this._buildFarmingPlots(30, -18);
     this._buildLivestockPen(-30, 20);
     this._buildCookingArea(0, 0);
-    this._buildDirtPaths();
+    this._buildDirtPathsMerged();
 
     this._built = true;
-    console.log('[VillageSystem] Built Yoruba-inspired village');
+    console.log('[VillageSystem] Built optimized Yoruba-inspired village');
+  }
+
+  _dequantGeo(geo) {
+    const g = geo.clone();
+    const pos = g.getAttribute('position');
+    if (pos && pos.normalized) {
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        arr[i*3+0] = pos.getX(i);
+        arr[i*3+1] = pos.getY(i);
+        arr[i*3+2] = pos.getZ(i);
+      }
+      g.setAttribute('position', new THREE.BufferAttribute(arr, 3, false));
+    }
+    const nrm = g.getAttribute('normal');
+    if (nrm && nrm.normalized) {
+      const arr = new Float32Array(nrm.count * 3);
+      for (let i = 0; i < nrm.count; i++) {
+        arr[i*3+0] = nrm.getX(i);
+        arr[i*3+1] = nrm.getY(i);
+        arr[i*3+2] = nrm.getZ(i);
+      }
+      g.setAttribute('normal', new THREE.BufferAttribute(arr, 3, false));
+    }
+    const uv = g.getAttribute('uv');
+    if (uv && uv.normalized) {
+      const arr = new Float32Array(uv.count * 2);
+      for (let i = 0; i < uv.count; i++) {
+        arr[i*2+0] = uv.getX(i);
+        arr[i*2+1] = uv.getY(i);
+      }
+      g.setAttribute('uv', new THREE.BufferAttribute(arr, 2, false));
+    }
+    return g;
   }
 
   async _loadHouseModel(buildings) {
@@ -74,83 +108,61 @@ export class VillageSystem {
     const template = gltf.scene;
     template.updateMatrixWorld(true);
 
-    // Measure height of the house
-    const box = new THREE.Box3().setFromObject(template);
-    const size = new THREE.Vector3();
-    box.getSize(size);
-    const houseHeight = size.y || 3;
-    const baseY = box.min.y || 0; // align bottom with terrain
-
-    // Target height for our village huts (~3.5m)
-    const targetHeight = 3.5;
-    const scaleFactor = targetHeight / houseHeight;
-
-    // Collect meshes
+    // Collect all meshes in the GLB
     const meshes = [];
-    template.traverse((o) => {
-      if (o.isMesh) {
-        meshes.push(o);
-        o.castShadow = true;
-        o.receiveShadow = true;
-        if (o.material) o.material = o.material.clone();
-      }
-    });
+    template.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    if (meshes.length === 0) return;
+
+    // Build a single merged geometry from all GLB meshes
+    const parts = [];
+    for (const mesh of meshes) {
+      let g = this._dequantGeo(mesh.geometry);
+      g.applyMatrix4(mesh.matrixWorld);
+      parts.push({ geo: g, pos: new THREE.Vector3(0, 0, 0), rotY: 0, scale: 1 });
+    }
+    const mergedGeo = this._mergeParts(parts);
+    if (!mergedGeo) return;
+
+    // Measure height & align bottom to y=0
+    mergedGeo.computeBoundingBox();
+    const box = mergedGeo.boundingBox;
+    const height = box.max.y - box.min.y;
+    const targetHeight = 3.5;
+    const scaleFactor = targetHeight / height;
+    mergedGeo.translate(0, -box.min.y, 0);
+
+    // Use the first mesh's material (all meshes share one material if GLB is clean)
+    const mat = meshes[0].material.clone();
+    mat.roughness = 0.95;
+    mat.metalness = 0.0;
 
     const huts = buildings.filter(b => b.type === 'hut');
-    if (meshes.length === 0 || huts.length === 0) return;
+    const inst = new THREE.InstancedMesh(mergedGeo, mat, huts.length);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    inst.frustumCulled = false;
 
     const dummy = new THREE.Object3D();
+    huts.forEach((h, i) => {
+      const ty = this.terrain.heightAt(h.x, h.z);
+      dummy.position.set(h.x, ty, h.z);
+      dummy.rotation.set(0, (h.rotY ?? 0) + Math.PI, 0);
+      const s = (h.scale ?? 1.0) * scaleFactor;
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
 
-    for (const mesh of meshes) {
-      // Dequantize meshopt geometry if needed
-      const g = mesh.geometry.clone();
-      const pos = g.getAttribute('position');
-      if (pos && pos.normalized) {
-        const arr = new Float32Array(pos.count * 3);
-        for (let i = 0; i < pos.count; i++) {
-          arr[i*3+0] = pos.getX(i);
-          arr[i*3+1] = pos.getY(i);
-          arr[i*3+2] = pos.getZ(i);
-        }
-        g.setAttribute('position', new THREE.BufferAttribute(arr, 3, false));
-      }
-      g.applyMatrix4(mesh.matrixWorld);
-      // Shift so bottom sits at y=0
-      g.translate(0, -baseY, 0);
+      if (this.collisions) this.collisions.addObstacle(h.x, h.z, 2.2 * (h.scale ?? 1.0));
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    this.game.scene.add(inst);
 
-      const inst = new THREE.InstancedMesh(g, mesh.material, huts.length);
-      inst.castShadow = true;
-      inst.receiveShadow = true;
-      inst.frustumCulled = false;
-
-      huts.forEach((h, i) => {
-        const ty = this.terrain.heightAt(h.x, h.z);
-        dummy.position.set(h.x, ty, h.z);
-        dummy.rotation.set(0, (h.rotY ?? 0) + Math.PI, 0);
-        const s = (h.scale ?? 1.0) * scaleFactor;
-        dummy.scale.set(s, s, s);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
-      });
-      inst.instanceMatrix.needsUpdate = true;
-      this.game.scene.add(inst);
-    }
-
-    // Register collisions for the real houses
-    if (this.collisions) {
-      for (const h of huts) {
-        this.collisions.addObstacle(h.x, h.z, 2.2 * (h.scale ?? 1.0));
-      }
-    }
-
-    console.log(`[VillageSystem] Loaded house_1.glb × ${huts.length} huts (scale ${scaleFactor.toFixed(2)})`);
+    console.log(`[VillageSystem] Merged house_1.glb into ONE InstancedMesh × ${huts.length} huts (scale ${scaleFactor.toFixed(2)})`);
   }
 
-  // Fallback procedural huts (only used if house_1.glb fails to load)
   _buildMainHuts(buildings) {
     const bodyParts = [];
     const roofParts = [];
-    const doorParts = [];
     const huts = buildings.filter(b => b.type === 'hut');
     for (const h of huts) {
       const y = this.terrain.heightAt(h.x, h.z);
@@ -163,7 +175,6 @@ export class VillageSystem {
     this._addMerged(roofParts, this._matThatch, true);
   }
 
-  // ===== Everything below is the SAME as your previous file =====
   _mergeParts(parts) {
     const geos = [];
     for (const { geo, pos, rotY = 0, scale = 1 } of parts) {
@@ -424,11 +435,8 @@ export class VillageSystem {
     if (this.collisions) this.collisions.addObstacle(x, z, 1.1);
   }
 
-  _buildDirtPaths() {
-    const pathMat = new THREE.MeshStandardMaterial({
-      map: this._texDirt, color: 0xffffff, roughness: 1.0,
-      transparent: true, opacity: 0.85, depthWrite: false,
-    });
+  _buildDirtPathsMerged() {
+    const pathParts = [];
     const createPath = (x1, z1, x2, z2, width = 2.8) => {
       const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
       const steps = Math.max(1, Math.round(len / 6));
@@ -441,16 +449,20 @@ export class VillageSystem {
         geo.rotateX(-Math.PI / 2);
         const mx = (sx + ex) / 2, mz = (sz + ez) / 2;
         const y = this.terrain.heightAt(mx, mz);
-        const mesh = new THREE.Mesh(geo, pathMat);
-        mesh.position.set(mx, y + 0.06, mz);
-        mesh.rotation.y = Math.atan2(ex - sx, ez - sz);
-        mesh.receiveShadow = true;
-        this.game.scene.add(mesh);
+        const rotY = Math.atan2(ex - sx, ez - sz);
+        pathParts.push({ geo, pos: new THREE.Vector3(mx, y + 0.06, mz), rotY });
       }
     };
     createPath(0, 18, 0, 88);
     createPath(-18, 0, -88, 0);
     createPath(18, 0, 88, 0);
+
+    if (pathParts.length === 0) return;
+    const merged = this._mergeParts(pathParts);
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, this._matDirt);
+    mesh.receiveShadow = true;
+    this.game.scene.add(mesh);
   }
 
   update(_delta, elapsed) {
