@@ -335,8 +335,10 @@ window.__terrain = terrainSystem;
   } catch (err) {
     console.error('[main] Startup failed (continuing anyway):', err);
   } finally {
-    game.start();
-    loading.hide();
+  game.start();
+  loading.hide();
+  const bootDiv = document.getElementById('loading');
+  if (bootDiv) bootDiv.style.display = 'none';
 
     const data = await saveManager.load();
     if (data && data.zoneId === 'starting_village' &&
