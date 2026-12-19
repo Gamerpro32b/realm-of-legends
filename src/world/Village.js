@@ -68,17 +68,7 @@ export class VillageSystem {
     // 1) Shops first (so pads are levelled before anything else)
     this._buildShops();
 
-    // 2) Residential huts around edge
-    try {
-      await this._loadResidentialHuts([
-        { x: -38, z: -22, rotY: 1.2, scale: 1.0 },
-        { x:  36, z:  24, rotY: 2.4, scale: 0.95 },
-        { x: -18, z:  32, rotY: 3.6, scale: 1.05 },
-      ]);
-    } catch (err) {
-      console.warn('[VillageSystem] Huts GLB failed:', err);
-    }
-
+// Residential huts removed — saves ~24k triangles inside shops
     // 3) Non-shop props
     this._buildCentralSquare();
     this._buildEntranceGate();
