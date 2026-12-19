@@ -18,10 +18,6 @@ function scaleBoxUV(g, w, h, d, tile) {
   uv.needsUpdate = true;
 }
 
-/**
- * BuildingSystem — enterable shops: plaster walls, timber beams, shingle roof,
- * doorway, interior, roof/wall cutaway when inside.
- */
 export class BuildingSystem {
   constructor(game, terrain, collisions) {
     this.game = game;
@@ -34,15 +30,25 @@ export class BuildingSystem {
     this._plasterNormal = null;
 
     this._s = { floor: [], wood: [], dark: [], glass: [] };
-    this.matFloor = new THREE.MeshStandardMaterial({ color: 0x4e3622, roughness: 0.95 });
-    this.matWood  = new THREE.MeshStandardMaterial({ color: 0x7a512c, roughness: 0.9 });
+
+    this.matFloor = new THREE.MeshStandardMaterial({ color: 0x4e3622, roughness: 0.95, emissive: 0x2a1a0c });
+    this.matWood  = new THREE.MeshStandardMaterial({ color: 0x7a512c, roughness: 0.9, emissive: 0x20120a });
     this.matDark  = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.95 });
-    this.matGlass = new THREE.MeshBasicMaterial({ color: 0xffc060 });
+    this.matGlass = new THREE.MeshBasicMaterial({ color: 0xd9a24a });
+
+    this._ghostPlaster = new THREE.MeshStandardMaterial({
+      color: 0xefe6d6, roughness: 0.95, transparent: true, opacity: 0.25, depthWrite: false,
+    });
+    this._ghostTimber = new THREE.MeshStandardMaterial({
+      color: 0x3a2514, roughness: 0.9, transparent: true, opacity: 0.25, depthWrite: false,
+    });
+    this._plasterMats.push(this._ghostPlaster);
 
     this._shingle = this._makeShingle();
     this._loadPlaster();
 
-    this.light = new THREE.PointLight(0xffaa55, 0, 10, 2);
+    this.light = new THREE.PointLight(0xffaa55, 0, 8, 2);
+    this.light.visible = false;
     game.scene.add(this.light);
   }
 
@@ -114,7 +120,7 @@ export class BuildingSystem {
 
   _plasterMat() {
     const m = new THREE.MeshStandardMaterial({
-      color: 0xefe6d6, roughness: 0.95, transparent: true,
+      color: 0xefe6d6, roughness: 0.95,
       map: this._plasterMap, normalMap: this._plasterNormal,
     });
     m.normalScale.set(0.6, 0.6);
@@ -229,16 +235,18 @@ export class BuildingSystem {
     col(-(hw - 0.65), hd - 0.7, 0.8, 0.8);
 
     const wallMat = this._plasterMat();
-    const timberMat = new THREE.MeshStandardMaterial({ color: 0x3a2514, roughness: 0.9, transparent: true });
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x3a2514, roughness: 0.9 });
     const wallMesh = new THREE.Mesh(mergeGeometries(pl, false), wallMat);
     const timberMesh = new THREE.Mesh(mergeGeometries(tb, false), timberMat);
-    for (const m of [wallMesh, timberMesh]) {
-      m.castShadow = true; m.receiveShadow = true;
-      this.game.scene.add(m);
-    }
+    wallMesh.castShadow = true;
+    wallMesh.receiveShadow = true;
+    timberMesh.castShadow = false;
+    timberMesh.receiveShadow = true;
+    this.game.scene.add(wallMesh);
+    this.game.scene.add(timberMesh);
 
     const roofMat = new THREE.MeshStandardMaterial({
-      map: this._shingle, color: 0xb8b8b8, roughness: 1.0, transparent: true,
+      map: this._shingle, color: 0xb8b8b8, roughness: 1.0,
     });
     const rg = new THREE.ConeGeometry(Math.SQRT1_2, 1.9, 4, 1);
     rg.rotateY(Math.PI / 4);
@@ -260,8 +268,7 @@ export class BuildingSystem {
     const lp = W2(0, 0);
 
     this.shops.push({
-      id, roof, roofMat, wallMats: [wallMat, timberMat],
-      wallOp: 1, roofOp: 1, lightPos: new THREE.Vector3(lp.x, baseY + 2.8, lp.z),
+      id, roof, wallMesh, timberMesh, wallMat, timberMat, inside: false,
     });
   }
 
@@ -281,7 +288,7 @@ export class BuildingSystem {
     this.terrain.rebuildAt(this.terrain.centerX, this.terrain.centerZ);
   }
 
-  update(delta) {
+  update() {
     if (!this._player) {
       this._player = this.game.systems.find(
         (s) => s.position && s.input && s.constructor.name === 'PlayerSystem'
@@ -291,27 +298,14 @@ export class BuildingSystem {
     if (!p) return;
 
     const inside = this.collisions.zoneAt(p.position.x, p.position.z);
-    const k = Math.min(1, delta * 6);
-    let lightTarget = 0;
-
     for (const s of this.shops) {
       const isIn = inside === s.id;
-      const wallT = isIn ? 0.25 : 1;
-      const roofT = isIn ? 0 : 1;
-
-      if (Math.abs(s.wallOp - wallT) > 0.002) {
-        s.wallOp += (wallT - s.wallOp) * k;
-        for (const m of s.wallMats) { m.opacity = s.wallOp; m.depthWrite = s.wallOp > 0.99; }
-      }
-      if (Math.abs(s.roofOp - roofT) > 0.002) {
-        s.roofOp += (roofT - s.roofOp) * k;
-        s.roofMat.opacity = s.roofOp;
-        s.roofMat.depthWrite = s.roofOp > 0.99;
-        s.roof.visible = s.roofOp > 0.02;
-        s.roof.castShadow = s.roofOp > 0.5;
-      }
-      if (isIn) { this.light.position.copy(s.lightPos); lightTarget = 1.3; }
+      if (isIn === s.inside) continue;
+      s.inside = isIn;
+      s.roof.visible = !isIn;
+      s.wallMesh.material = isIn ? this._ghostPlaster : s.wallMat;
+      s.timberMesh.material = isIn ? this._ghostTimber : s.timberMat;
+      s.wallMesh.castShadow = !isIn;
     }
-    this.light.intensity += (lightTarget - this.light.intensity) * k;
   }
 }
