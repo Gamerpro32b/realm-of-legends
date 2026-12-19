@@ -82,13 +82,13 @@ export class NPCSystem {
   }
 
   _loadBaseModel() {
-    this._loader.loadAsync('/models/player.glb').then((gltf) => {
+    this._loader.loadAsync('/models/player_lite.glb').then((gltf) => {
       this._baseGltf = gltf;
       this._baseClips = gltf.animations || [];
       this._modelReady = true;
       this._spawnAll();
     }).catch((err) => {
-      console.warn('[NPCSystem] player.glb load failed, NPCs skipped:', err);
+      console.warn('[NPCSystem] player_lite.glb load failed, NPCs skipped:', err);
     });
   }
 
@@ -111,7 +111,6 @@ export class NPCSystem {
     const R = Math.atan2(-x, -z);
     const cos = Math.cos(R), sin = Math.sin(R);
 
-    // Counter at local z = -d/2 + 2.0 → NPC behind it at local z = -d/2 + 1.0
     const d = 6;
     const lx = 0;
     const lz = -d / 2 + 1.0;
@@ -125,9 +124,9 @@ export class NPCSystem {
     const tint = new THREE.Color(def.color);
     model.traverse((o) => {
       if (o.isMesh) {
-        o.castShadow = false;   // NPCs don't cast shadows (cheap)
+        o.castShadow = false;
         o.receiveShadow = true;
-        o.frustumCulled = true; // ⬅ cull when outside camera view
+        o.frustumCulled = true;
         if (o.material) {
           const mat = o.material.clone();
           if (mat.color) mat.color.multiply(tint);
@@ -137,7 +136,6 @@ export class NPCSystem {
     });
     this.game.scene.add(model);
 
-    // Idle animation (only updates for nearest NPC — see update())
     let mixer = null;
     let idleAction = null;
     const idleClip = (this._baseClips || []).find(c => c.name.toLowerCase() === 'idle') || this._baseClips[0];
@@ -145,6 +143,7 @@ export class NPCSystem {
       mixer = new THREE.AnimationMixer(model);
       idleAction = mixer.clipAction(idleClip);
       idleAction.play();
+      mixer.update(0);
     }
 
     if (this.collisions) {
@@ -156,7 +155,6 @@ export class NPCSystem {
       position: new THREE.Vector3(wx, baseY, wz),
       worldX: wx,
       worldZ: wz,
-      _lastMixerUpdate: 0,
     });
   }
 
@@ -170,15 +168,12 @@ export class NPCSystem {
 
     this._playerPos.copy(this._player.position);
 
-    // Talk button check every 0.2 s (not every frame)
     this._talkTimer += delta;
     if (this._talkTimer >= this._talkCheckInterval) {
       this._talkTimer = 0;
       this._checkNearest();
     }
 
-    // Cheap animation: only update the nearest NPC's mixer.
-    // If we have a nearest within 25m, update that one only.
     if (this._nearest && this._nearest.mixer) {
       const dx = this._nearest.worldX - this._playerPos.x;
       const dz = this._nearest.worldZ - this._playerPos.z;
@@ -196,6 +191,7 @@ export class NPCSystem {
       const dx = npc.worldX - this._playerPos.x;
       const dz = npc.worldZ - this._playerPos.z;
       const d2 = dx * dx + dz * dz;
+      npc.model.visible = d2 < 60 * 60;
       if (d2 <= interactSq && d2 < bestSq) {
         bestSq = d2;
         nearest = npc;
