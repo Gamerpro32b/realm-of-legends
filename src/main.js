@@ -312,6 +312,8 @@ window.__weather = weatherSystem;
 window.__zones = zoneSystem;
 window.__chunks = chunkManager;
 window.__save = saveManager;
+window.__game = game;
+window.__terrain = terrainSystem;
 
 (async () => {
   try {
@@ -333,7 +335,6 @@ window.__save = saveManager;
   } catch (err) {
     console.error('[main] Startup failed (continuing anyway):', err);
   } finally {
-    // Always start the game and hide the initial loading screen
     game.start();
     loading.hide();
 

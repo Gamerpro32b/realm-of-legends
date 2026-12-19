@@ -27,51 +27,41 @@ export class BuildingSystem {
     this._player = null;
     this._plasterMats = [];
     this._plasterMap = null;
-    this._plasterNormal = null;
 
     this._s = { floor: [], wood: [], dark: [], glass: [] };
 
-    this.matFloor = new THREE.MeshStandardMaterial({ color: 0x4e3622, roughness: 0.95, emissive: 0x2a1a0c });
-    this.matWood  = new THREE.MeshStandardMaterial({ color: 0x7a512c, roughness: 0.9, emissive: 0x20120a });
-    this.matDark  = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.95 });
+    this.matFloor = new THREE.MeshStandardMaterial({ color: 0x5a3f28, roughness: 0.95 });
+    this.matWood  = new THREE.MeshStandardMaterial({ color: 0x8a6038, roughness: 0.9 });
+    this.matDark  = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.95 });
     this.matGlass = new THREE.MeshBasicMaterial({ color: 0xd9a24a });
 
     this._ghostPlaster = new THREE.MeshStandardMaterial({
-      color: 0xefe6d6, roughness: 0.95, transparent: true, opacity: 0.25, depthWrite: false,
+      color: 0xefe6d6, roughness: 0.95, transparent: true, opacity: 0.22, depthWrite: false,
     });
     this._ghostTimber = new THREE.MeshStandardMaterial({
-      color: 0x3a2514, roughness: 0.9, transparent: true, opacity: 0.25, depthWrite: false,
+      color: 0x3a2514, roughness: 0.9, transparent: true, opacity: 0.22, depthWrite: false,
     });
     this._plasterMats.push(this._ghostPlaster);
 
     this._shingle = this._makeShingle();
     this._loadPlaster();
-
-    this.light = new THREE.PointLight(0xffaa55, 0, 8, 2);
-    this.light.visible = false;
-    game.scene.add(this.light);
   }
 
   _loadPlaster() {
     const loader = new THREE.TextureLoader();
     const base = '/assets/zones/starting_village/terrain/plaster/';
-    const prep = (t, srgb) => {
+    loader.load(base + 'color.webp', (t) => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = 4;
-      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    };
-    loader.load(base + 'color.webp', (t) => {
-      prep(t, true); this._plasterMap = t; this._applyPlaster();
-    }, undefined, () => {});
-    loader.load(base + 'normal.webp', (t) => {
-      prep(t, false); this._plasterNormal = t; this._applyPlaster();
+      t.colorSpace = THREE.SRGBColorSpace;
+      this._plasterMap = t;
+      this._applyPlaster();
     }, undefined, () => {});
   }
 
   _applyPlaster() {
     for (const m of this._plasterMats) {
       m.map = this._plasterMap;
-      m.normalMap = this._plasterNormal;
       m.needsUpdate = true;
     }
   }
@@ -121,9 +111,8 @@ export class BuildingSystem {
   _plasterMat() {
     const m = new THREE.MeshStandardMaterial({
       color: 0xefe6d6, roughness: 0.95,
-      map: this._plasterMap, normalMap: this._plasterNormal,
+      map: this._plasterMap,
     });
-    m.normalScale.set(0.6, 0.6);
     this._plasterMats.push(m);
     return m;
   }
@@ -265,7 +254,6 @@ export class BuildingSystem {
     this.game.scene.add(sign);
 
     this.collisions.addZone(id, x, z, hw - 0.2, hd - 0.2, R);
-    const lp = W2(0, 0);
 
     this.shops.push({
       id, roof, wallMesh, timberMesh, wallMat, timberMat, inside: false,
