@@ -120,7 +120,7 @@ export class NPCSystem {
 
     const model = skeletonClone(this._baseGltf.scene);
     model.position.set(wx, baseY, wz);
-    model.rotation.y = R + Math.PI;
+    model.rotation.y = R;
 
     const tint = new THREE.Color(def.color);
     model.traverse((o) => {
