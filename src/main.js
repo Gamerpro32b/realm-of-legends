@@ -112,7 +112,7 @@ const zoneSystem = new ZoneSystem(game);
 game.addSystem(zoneSystem);
 
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
-  modelPath: '/models/player.glb',
+  modelPath: '/models/player_lite.glb',
   playerRadius: 0.5,
 });
 game.addSystem(playerSystem);

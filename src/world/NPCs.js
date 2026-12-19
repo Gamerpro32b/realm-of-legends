@@ -3,15 +3,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 
-/**
- * NPCSystem — one shopkeeper per shop, standing behind the counter, facing the door.
- * - Clones the player model once via SkeletonUtils.clone
- * - Tints material per NPC (shared geometry, cheap material)
- * - Idle animation
- * - Update cost control: mixer updates only when player is within 25 m
- * - HTML talk button (bottom-right) shows only when within 3 m (checked every 0.2s)
- */
-
 const SHOP_DEFS = [
   { id: 'blacksmith', name: 'Keth',     color: 0x9b6b3f, lines: [
     "Ahh... so you have come to join the fight?",
@@ -54,7 +45,6 @@ export class NPCSystem {
     this._loader.setMeshoptDecoder(MeshoptDecoder);
 
     this._modelReady = false;
-    this._pendingSpawns = [];
 
     this._buildTalkButton();
     this._loadBaseModel();
@@ -85,7 +75,6 @@ export class NPCSystem {
     });
     this.talkBtn.addEventListener('click', () => {
       if (this._nearest) {
-        // Step 2 will hook dialogue here.
         console.log('[NPCSystem] talk clicked:', this._nearest.def.name);
       }
     });
@@ -110,17 +99,11 @@ export class NPCSystem {
       if (!def) continue;
       this._spawnNPC(def, shop);
     }
-    this._modelReady = true;
   }
 
   _spawnNPC(def, shop) {
-    const b = this.village?.buildings;
-    if (!b) return;
+    if (!shop.roof) return;
 
-    // Shop placement values come from BuildingSystem.addShop config.
-    // We reconstruct the same local->world transform used by Buildings.js:
-    // Shop position (x, z) and size (w, d) are stored on the shop mesh owner.
-    // We read the shop's mesh position for x,z and derive R = atan2(-x, -z).
     const roofPos = shop.roof.position;
     const x = roofPos.x;
     const z = roofPos.z;
@@ -128,25 +111,23 @@ export class NPCSystem {
     const R = Math.atan2(-x, -z);
     const cos = Math.cos(R), sin = Math.sin(R);
 
-    // Approx shop depth ~6m for each shop in current config.
-    // The counter is at local z = -d/2 + 2.0; NPC stands behind it at local z = -d/2 + 1.0.
+    // Counter at local z = -d/2 + 2.0 → NPC behind it at local z = -d/2 + 1.0
     const d = 6;
     const lx = 0;
     const lz = -d / 2 + 1.0;
     const wx = x + lx * cos + lz * sin;
     const wz = z - lx * sin + lz * cos;
 
-    // Clone skeleton + meshes. Reuse geometry, clone materials for tinting.
     const model = skeletonClone(this._baseGltf.scene);
     model.position.set(wx, baseY, wz);
-    model.rotation.y = R + Math.PI; // face the door (+Z local)
+    model.rotation.y = R + Math.PI;
 
     const tint = new THREE.Color(def.color);
     model.traverse((o) => {
       if (o.isMesh) {
-        o.castShadow = true;
+        o.castShadow = false;   // NPCs don't cast shadows (cheap)
         o.receiveShadow = true;
-        o.frustumCulled = false;
+        o.frustumCulled = true; // ⬅ cull when outside camera view
         if (o.material) {
           const mat = o.material.clone();
           if (mat.color) mat.color.multiply(tint);
@@ -154,10 +135,9 @@ export class NPCSystem {
         }
       }
     });
-
     this.game.scene.add(model);
 
-    // Idle animation
+    // Idle animation (only updates for nearest NPC — see update())
     let mixer = null;
     let idleAction = null;
     const idleClip = (this._baseClips || []).find(c => c.name.toLowerCase() === 'idle') || this._baseClips[0];
@@ -167,20 +147,16 @@ export class NPCSystem {
       idleAction.play();
     }
 
-    // Small collision circle for the NPC body
     if (this.collisions) {
       this.collisions.addObstacle(wx, wz, 0.35, 'npc_' + def.id);
     }
 
     this.npcs.push({
-      def,
-      shop,
-      model,
-      mixer,
-      idleAction,
+      def, shop, model, mixer, idleAction,
       position: new THREE.Vector3(wx, baseY, wz),
       worldX: wx,
       worldZ: wz,
+      _lastMixerUpdate: 0,
     });
   }
 
@@ -194,22 +170,21 @@ export class NPCSystem {
 
     this._playerPos.copy(this._player.position);
 
-    // Update animation mixers only when close (25 m) — cheap on mobile
-    const updateSq = 25 * 25;
-    for (const npc of this.npcs) {
-      if (!npc.mixer) continue;
-      const dx = npc.worldX - this._playerPos.x;
-      const dz = npc.worldZ - this._playerPos.z;
-      if (dx * dx + dz * dz <= updateSq) {
-        npc.mixer.update(delta);
-      }
-    }
-
     // Talk button check every 0.2 s (not every frame)
     this._talkTimer += delta;
     if (this._talkTimer >= this._talkCheckInterval) {
       this._talkTimer = 0;
       this._checkNearest();
+    }
+
+    // Cheap animation: only update the nearest NPC's mixer.
+    // If we have a nearest within 25m, update that one only.
+    if (this._nearest && this._nearest.mixer) {
+      const dx = this._nearest.worldX - this._playerPos.x;
+      const dz = this._nearest.worldZ - this._playerPos.z;
+      if (dx * dx + dz * dz <= 25 * 25) {
+        this._nearest.mixer.update(delta);
+      }
     }
   }
 
@@ -226,7 +201,6 @@ export class NPCSystem {
         nearest = npc;
       }
     }
-
     if (nearest !== this._nearest) {
       this._nearest = nearest;
       this.talkBtn.style.display = nearest ? 'block' : 'none';
