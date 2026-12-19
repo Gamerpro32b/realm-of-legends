@@ -8,6 +8,7 @@ import { TreeSystem } from './world/Trees.js';
 import { RockSystem } from './world/Rocks.js';
 import { GrassSystem } from './world/Grass.js';
 import { VillageSystem } from './world/Village.js';
+import { NPCSystem } from './world/NPCs.js';
 import { BirdSystem } from './world/Birds.js';
 import { WeatherSystem } from './world/Weather.js';
 import { AmbientParticles } from './world/AmbientParticles.js';
@@ -329,16 +330,20 @@ window.__terrain = terrainSystem;
       villageSystem = new VillageSystem(game, terrainSystem, collisionsSystem, startZone.config);
       await villageSystem.load();
       game.addSystem(villageSystem);
+
+      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem);
+      game.addSystem(npcSystem);
+      window.__npcs = npcSystem;
     }
 
     playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
   } catch (err) {
     console.error('[main] Startup failed (continuing anyway):', err);
   } finally {
-  game.start();
-  loading.hide();
-  const bootDiv = document.getElementById('loading');
-  if (bootDiv) bootDiv.style.display = 'none';
+    game.start();
+    loading.hide();
+    const bootDiv = document.getElementById('loading');
+    if (bootDiv) bootDiv.style.display = 'none';
 
     const data = await saveManager.load();
     if (data && data.zoneId === 'starting_village' &&
