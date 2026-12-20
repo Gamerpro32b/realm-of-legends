@@ -3,13 +3,6 @@ import { VillageTextures } from './VillageTextures.js';
 import { assetManager } from '../assets/AssetManager.js';
 import { BuildingSystem } from './Buildings.js';
 
-/**
- * VillageSystem — Starting Village RPG service & quest settlement.
- * - Terrain shader draws all roads/paths/plaza (no separate road meshes).
- * - 5 enterable shops (blacksmith, alchemist, trader, food, quest hall) via BuildingSystem.
- * - 3 residential huts around edge (instanced).
- * - Entrance gate, north exit, training ground, well/fire/benches, notice board, grass rim.
- */
 export class VillageSystem {
   constructor(game, terrainSystem, collisionsSystem, zoneConfig) {
     this.game = game;
@@ -65,18 +58,16 @@ export class VillageSystem {
   async load() {
     if (this._built || !this.zoneConfig) return;
 
-    // 1) Shops first (so pads are levelled before anything else)
     this._buildShops();
-
-// Residential huts removed — saves ~24k triangles inside shops
-    // 3) Non-shop props
     this._buildCentralSquare();
     this._buildEntranceGate();
     this._buildNorthernExit();
     this._buildTrainingGround(this.POS.training.x, this.POS.training.z);
     this._buildGrassEdges();
 
-    // 4) Merge props (shops are merged by BuildingSystem)
+    // medieval props (Stall_Bread at Food Market + fence ring + barrels/sacks)
+    try { await this._buildTownProps(); } catch (e) { console.warn('[VillageSystem] town props failed:', e); }
+
     this._addMerged(this._allMud, this._matMud, true);
     this._addMerged(this._allThatch, this._matThatch, true);
     this._addMerged(this._allWood, this._matWood, true);
@@ -96,7 +87,7 @@ export class VillageSystem {
     this.buildings.addShop({ id: 'blacksmith', name: 'BLACKSMITH',     x: P.blacksmith.x,    z: P.blacksmith.z,    w: 7,  d: 6, forge: true });
     this.buildings.addShop({ id: 'alchemist',  name: 'ALCHEMIST',      x: P.alchemist.x,     z: P.alchemist.z,     w: 6,  d: 6 });
     this.buildings.addShop({ id: 'trader',     name: 'GENERAL TRADER', x: P.generalTrader.x, z: P.generalTrader.z, w: 7,  d: 6 });
-    this.buildings.addShop({ id: 'food',       name: 'FOOD MARKET',    x: P.foodMerchant.x,  z: P.foodMerchant.z,  w: 6,  d: 6 });
+    // Food Market is handled via Stall_Bread below — skip the code-built building
     this.buildings.addShop({ id: 'questhall',  name: 'QUEST HALL',     x: P.questHall.x,     z: P.questHall.z,     w: 10, d: 7 });
     this.buildings.finalize();
     this.game.addSystem(this.buildings);
@@ -125,51 +116,6 @@ export class VillageSystem {
     return g;
   }
 
-  async _loadResidentialHuts(huts) {
-    const gltf = await assetManager.load('/assets/zones/starting_village/buildings/house_1.glb');
-    const template = gltf.scene;
-    template.updateMatrixWorld(true);
-    const meshes = [];
-    template.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    if (meshes.length === 0) return;
-
-    const parts = [];
-    for (const mesh of meshes) {
-      let g = this._dequantGeo(mesh.geometry);
-      g.applyMatrix4(mesh.matrixWorld);
-      parts.push({ geo: g, pos: new THREE.Vector3(0, 0, 0), rotY: 0, scale: 1 });
-    }
-    const mergedGeo = this._mergeParts(parts);
-    if (!mergedGeo) return;
-
-    mergedGeo.computeBoundingBox();
-    const box = mergedGeo.boundingBox;
-    const scaleFactor = 4.5 / (box.max.y - box.min.y);
-    mergedGeo.translate(0, -box.min.y, 0);
-
-    const mat = meshes[0].material.clone();
-    mat.roughness = 0.9; mat.metalness = 0.0;
-    if (mat.emissive) mat.emissive.setHex(0x140a04);
-    mat.emissiveIntensity = 0.2;
-
-    const inst = new THREE.InstancedMesh(mergedGeo, mat, huts.length);
-    inst.castShadow = true; inst.receiveShadow = true; inst.frustumCulled = false;
-
-    const dummy = new THREE.Object3D();
-    huts.forEach((h, i) => {
-      const ty = this.terrain.heightAt(h.x, h.z);
-      dummy.position.set(h.x, ty, h.z);
-      dummy.rotation.set(0, h.rotY ?? 0, 0);
-      const s = (h.scale ?? 1.0) * scaleFactor;
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-      if (this.collisions) this.collisions.addObstacle(h.x, h.z, 2.2 * (h.scale ?? 1.0));
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    this.game.scene.add(inst);
-  }
-
   _mergeParts(parts) {
     const geos = [];
     for (const { geo, pos, rotY = 0, scale = 1 } of parts) {
@@ -181,19 +127,16 @@ export class VillageSystem {
       geos.push(g);
     }
     if (geos.length === 0) return null;
-
     let totalVerts = 0, totalIndices = 0;
     for (const g of geos) {
       totalVerts += g.attributes.position.count;
       totalIndices += g.index ? g.index.count : g.attributes.position.count;
     }
-
     const merged = new THREE.BufferGeometry();
     const posArr = new Float32Array(totalVerts * 3);
     const nrmArr = new Float32Array(totalVerts * 3);
     const uvArr = new Float32Array(totalVerts * 2);
     const idxArr = new Uint32Array(totalIndices);
-
     let vOffset = 0, iOffset = 0;
     for (const g of geos) {
       const pos = g.attributes.position, nrm = g.attributes.normal, uv = g.attributes.uv;
@@ -221,7 +164,6 @@ export class VillageSystem {
       }
       vOffset += count;
     }
-
     merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
     if (nrmArr) merged.setAttribute('normal', new THREE.BufferAttribute(nrmArr, 3));
     if (uvArr) merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
@@ -241,7 +183,6 @@ export class VillageSystem {
   }
 
   _buildCentralSquare() {
-    // Well at (-4, -3)
     const wx = -4, wz = -3, wy = this.terrain.heightAt(wx, wz);
     this._allMud.push({ geo: new THREE.CylinderGeometry(1.1, 1.2, 0.85, 12, 1, true), pos: new THREE.Vector3(wx, wy + 0.42, wz) });
     const water = new THREE.CircleGeometry(0.95, 12); water.rotateX(-Math.PI / 2);
@@ -251,13 +192,11 @@ export class VillageSystem {
     this._allThatch.push({ geo: new THREE.BoxGeometry(3.0, 0.2, 2.0), pos: new THREE.Vector3(wx, wy + 2.3, wz) });
     if (this.collisions) this.collisions.addObstacle(wx, wz, 1.3);
 
-    // Notice board at (6, 4)
     const nx = 6, nz = 4, ny = this.terrain.heightAt(nx, nz);
     this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(nx - 0.8, ny + 0.9, nz) });
     this._allWood.push({ geo: new THREE.CylinderGeometry(0.08, 0.1, 1.8, 6), pos: new THREE.Vector3(nx + 0.8, ny + 0.9, nz) });
     this._allWood.push({ geo: new THREE.BoxGeometry(1.8, 1.1, 0.1), pos: new THREE.Vector3(nx, ny + 1.35, nz) });
 
-    // Fire pit at (0, 0)
     const fy = this.terrain.heightAt(0, 0);
     const ringGeo = new THREE.TorusGeometry(0.85, 0.16, 6, 12);
     ringGeo.rotateX(Math.PI / 2);
@@ -272,7 +211,6 @@ export class VillageSystem {
     this._fires.push({ light: fireLight, embers });
     if (this.collisions) this.collisions.addObstacle(0, 0, 1.2);
 
-    // Benches
     for (const [bx, bz, br] of [[-8, 5, 0.6], [8, -6, -0.6]]) {
       const by = this.terrain.heightAt(bx, bz);
       this._allWood.push({ geo: new THREE.BoxGeometry(2.2, 0.12, 0.5), pos: new THREE.Vector3(bx, by + 0.4, bz), rotY: br });
@@ -349,7 +287,122 @@ export class VillageSystem {
     }
   }
 
+  // ===== Town props: Stall_Bread, Wattle_Fence, Barrel, Sack_Pile =====
+  async _buildTownProps() {
+    // Stall_Bread at Food Market
+    try {
+      const gltf = await assetManager.load('/models/town/stall_bread.glb');
+      const stall = gltf.scene;
+      const fx = this.POS.foodMerchant.x;
+      const fz = this.POS.foodMerchant.z;
+      const fy = this.terrain.heightAt(fx, fz);
+      const R = Math.atan2(-fx, -fz);
+
+      stall.position.set(fx, fy, fz);
+      stall.rotation.y = R;
+      stall.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+      this.game.scene.add(stall);
+
+      this.collisions.addBox(fx, fz, 1.6, 1.4, R, 'food_stall');
+      console.log('[VillageSystem] stall_bread placed at', fx, fz);
+    } catch (err) {
+      console.warn('[VillageSystem] stall_bread load failed:', err);
+    }
+
+    // Wattle fence ring around the plaza edge (10 segments)
+    try {
+      const fenceGltf = await assetManager.load('/models/town/wattle_fence.glb');
+      const template = fenceGltf.scene;
+      template.updateMatrixWorld(true);
+
+      // Measure fence size so we can position around the circle
+      const box = new THREE.Box3().setFromObject(template);
+      const size = new THREE.Vector3(); box.getSize(size);
+      const fenceLength = Math.max(size.x, size.z);
+
+      const ringRadius = 13;
+      const count = Math.floor((2 * Math.PI * ringRadius) / fenceLength);
+
+      const meshes = [];
+      template.traverse((o) => { if (o.isMesh) meshes.push(o); });
+
+      for (const mesh of meshes) {
+        let g = this._dequantGeo(mesh.geometry);
+        g.applyMatrix4(mesh.matrixWorld);
+        const mat = mesh.material.clone();
+        mat.roughness = 0.95;
+        mat.metalness = 0.0;
+
+        const inst = new THREE.InstancedMesh(g, mat, count);
+        inst.castShadow = false;
+        inst.receiveShadow = true;
+        inst.frustumCulled = false;
+
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < count; i++) {
+          const a = (i / count) * Math.PI * 2;
+          const cx = Math.cos(a) * ringRadius;
+          const cz = Math.sin(a) * ringRadius;
+          const cy = this.terrain.heightAt(cx, cz);
+          dummy.position.set(cx, cy, cz);
+          dummy.rotation.set(0, -a + Math.PI / 2, 0); // tangent to circle
+          dummy.scale.setScalar(1.0);
+          dummy.updateMatrix();
+          inst.setMatrixAt(i, dummy.matrix);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        this.game.scene.add(inst);
+      }
+      console.log('[VillageSystem] wattle fence ring placed × ' + count + ' segments');
+    } catch (err) {
+      console.warn('[VillageSystem] wattle_fence load failed:', err);
+    }
+
+    // Barrels near Blacksmith and Trader
+    try {
+      const barrelGltf = await assetManager.load('/models/town/barrel.glb');
+      const bTemplate = barrelGltf.scene;
+      bTemplate.updateMatrixWorld(true);
+      const positions = [
+        { x: this.POS.blacksmith.x + 3.6, z: this.POS.blacksmith.z + 2.5 },
+        { x: this.POS.generalTrader.x + 3.6, z: this.POS.generalTrader.z + 2.5 },
+      ];
+      for (const p of positions) {
+        const b = bTemplate.clone(true);
+        const by = this.terrain.heightAt(p.x, p.z);
+        b.position.set(p.x, by, p.z);
+        b.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
+        this.game.scene.add(b);
+      }
+      console.log('[VillageSystem] 2 barrels placed');
+    } catch (err) {
+      console.warn('[VillageSystem] barrel load failed:', err);
+    }
+
+    // Sack piles near Food Market / Stall
+    try {
+      const sackGltf = await assetManager.load('/models/town/sack_pile.glb');
+      const sTemplate = sackGltf.scene;
+      sTemplate.updateMatrixWorld(true);
+      const positions = [
+        { x: this.POS.foodMerchant.x + 3.2, z: this.POS.foodMerchant.z - 1.5 },
+        { x: this.POS.generalTrader.x + 2.2, z: this.POS.generalTrader.z + 3.8 },
+      ];
+      for (const p of positions) {
+        const s = sTemplate.clone(true);
+        const sy = this.terrain.heightAt(p.x, p.z);
+        s.position.set(p.x, sy, p.z);
+        s.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
+        this.game.scene.add(s);
+      }
+      console.log('[VillageSystem] 2 sack piles placed');
+    } catch (err) {
+      console.warn('[VillageSystem] sack_pile load failed:', err);
+    }
+  }
+
   update(_delta, elapsed) {
+    if (this.buildings) this.buildings.update();
     for (const f of this._fires) {
       const flicker = 1.0 + Math.sin(elapsed * 9.0) * 0.15 + Math.sin(elapsed * 17.0) * 0.08;
       f.light.intensity = (f.embers ? 1.4 : 1.0) * flicker;
