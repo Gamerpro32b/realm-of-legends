@@ -3,10 +3,8 @@ import { WEAPON_PAGES, getWeapon } from '../data/weapons.js';
 /**
  * ShopUI — fullscreen Blacksmith shop.
  * - 3 tabs: Swords / Hammers / Axes — 6 weapons per page.
- * - Select a weapon → info panel shows name, level, damage, price, description.
- * - BUY: uses PlayerData.buyWeapon(); checks level + gold; confirms purchase.
- * - SELL tab: shows owned weapons; click to sell 1 (50% value).
- * - Uses PlayerData to store gold and inventory; no per-frame cost.
+ * - Bigger icons (90–120px responsive), taller slots, larger info-panel artwork.
+ * - BUY / SELL unchanged: uses PlayerData.buyWeapon() / sellWeapon().
  * - Icon onerror falls back to SVG (weapons.js iconFallback).
  */
 export class ShopUI {
@@ -15,8 +13,8 @@ export class ShopUI {
     this.data = playerData;
 
     this.open = false;
-    this.mode = 'buy';       // 'buy' or 'sell'
-    this.pageIndex = 0;      // 0 swords, 1 hammers, 2 axes
+    this.mode = 'buy';
+    this.pageIndex = 0;
     this.selectedId = null;
 
     this._build();
@@ -38,6 +36,7 @@ export class ShopUI {
       userSelect: 'none',
     });
 
+    // === Header ===
     const header = document.createElement('div');
     Object.assign(header.style, {
       display: 'flex',
@@ -87,6 +86,7 @@ export class ShopUI {
     header.appendChild(this.goldEl);
     header.appendChild(closeBtn);
 
+    // === Tabs ===
     const tabs = document.createElement('div');
     Object.assign(tabs.style, {
       display: 'flex',
@@ -143,28 +143,44 @@ export class ShopUI {
     tabs.appendChild(sellTab);
     this.sellTabBtn = sellTab;
 
+    // === Content wrapper (grid + info side-by-side on wide screens; stacked on phone) ===
+    const content = document.createElement('div');
+    Object.assign(content.style, {
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '6px',
+      padding: '8px 14px 0 14px',
+    });
+
+    // === Grid ===
     this.grid = document.createElement('div');
     Object.assign(this.grid.style, {
-      padding: '10px 14px',
       display: 'grid',
       gridTemplateColumns: 'repeat(3, 1fr)',
       gap: '8px',
-      maxHeight: '46vh',
+      maxHeight: '48vh',
       overflowY: 'auto',
     });
 
+    // === Info panel ===
     this.info = document.createElement('div');
     Object.assign(this.info.style, {
-      margin: '0 14px',
       padding: '10px 14px',
       background: '#171817',
       border: '2px solid #70402B',
       borderRadius: '6px',
-      minHeight: '58px',
+      minHeight: '72px',
       fontSize: '13px',
-      lineHeight: '1.4',
+      lineHeight: '1.45',
+      display: 'flex',
+      gap: '12px',
+      alignItems: 'center',
     });
 
+    content.appendChild(this.grid);
+    content.appendChild(this.info);
+
+    // === Action row ===
     const actionRow = document.createElement('div');
     Object.assign(actionRow.style, {
       display: 'flex',
@@ -209,8 +225,7 @@ export class ShopUI {
 
     this.root.appendChild(header);
     this.root.appendChild(tabs);
-    this.root.appendChild(this.grid);
-    this.root.appendChild(this.info);
+    this.root.appendChild(content);
     this.root.appendChild(actionRow);
 
     document.body.appendChild(this.root);
@@ -266,43 +281,75 @@ export class ShopUI {
       });
       this.grid.appendChild(empty);
     }
+
     for (const { weapon, count } of items) {
       const cell = document.createElement('div');
       const selected = weapon.id === this.selectedId;
       Object.assign(cell.style, {
         background: '#0e0b08',
         border: selected ? '3px solid #ffcc44' : '2px solid #3a2b1c',
-        borderRadius: '6px',
-        padding: '6px',
+        borderRadius: '8px',
+        padding: '10px 6px 8px 6px',
         cursor: 'pointer',
         textAlign: 'center',
-        boxShadow: selected ? '0 0 12px rgba(255,204,68,0.55)' : 'none',
+        boxShadow: selected ? '0 0 14px rgba(255,204,68,0.6)' : 'none',
         transition: 'border-color 0.1s, box-shadow 0.1s',
         position: 'relative',
+        minHeight: '140px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'flex-start',
+        gap: '4px',
       });
+
       const img = document.createElement('img');
       img.src = weapon.icon;
       img.alt = weapon.name;
       img.onerror = () => { if (weapon.iconFallback) img.src = weapon.iconFallback; };
-      Object.assign(img.style, { width: '56px', height: '56px', display: 'block', margin: '0 auto' });
+      Object.assign(img.style, {
+        width: 'clamp(90px, 26vw, 120px)',
+        height: 'clamp(90px, 26vw, 120px)',
+        objectFit: 'contain',
+        display: 'block',
+        margin: '0 auto 2px auto',
+        imageRendering: 'auto',
+      });
+
       const name = document.createElement('div');
       name.textContent = weapon.name;
-      Object.assign(name.style, { fontSize: '10px', color: '#e9c76a', marginTop: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
+      Object.assign(name.style, {
+        fontSize: '12px',
+        color: '#e9c76a',
+        marginTop: '2px',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        maxWidth: '100%',
+      });
+
+      const meta = document.createElement('div');
+      meta.textContent = `Lv ${weapon.requiredLevel}+ · ${weapon.buyPrice} G`;
+      Object.assign(meta.style, {
+        fontSize: '10px',
+        color: '#b89a6a',
+      });
 
       cell.appendChild(img);
       cell.appendChild(name);
+      cell.appendChild(meta);
 
       if (count > 1) {
         const badge = document.createElement('div');
         badge.textContent = '×' + count;
         Object.assign(badge.style, {
           position: 'absolute',
-          top: '4px',
-          right: '6px',
-          fontSize: '11px',
+          top: '6px',
+          right: '8px',
+          fontSize: '12px',
           color: '#f2e6c8',
-          background: 'rgba(0,0,0,0.65)',
-          padding: '0 5px',
+          background: 'rgba(0,0,0,0.7)',
+          padding: '1px 6px',
           borderRadius: '3px',
         });
         cell.appendChild(badge);
@@ -316,15 +363,34 @@ export class ShopUI {
       this.grid.appendChild(cell);
     }
 
+    // Info panel — larger artwork + readable text
     if (this.selectedId) {
       const w = getWeapon(this.selectedId);
       if (w) {
         const owned = this.data.countOf(w.id);
         const extra = owned > 0 ? ` • Owned: ${owned}` : '';
-        this.info.innerHTML =
-          `<div style="color:#e9c76a;font-size:15px;font-weight:bold;">${w.name}${extra}</div>` +
-          `<div style="margin-top:4px;">Level ${w.requiredLevel}+ &nbsp;•&nbsp; Damage ${w.damageMin}–${w.damageMax} &nbsp;•&nbsp; ${w.buyPrice} G</div>` +
-          `<div style="color:#b89a6a;margin-top:2px;font-size:12px;">${w.description}</div>`;
+
+        const img = document.createElement('img');
+        img.src = w.icon;
+        img.alt = w.name;
+        img.onerror = () => { if (w.iconFallback) img.src = w.iconFallback; };
+        Object.assign(img.style, {
+          width: 'clamp(80px, 22vw, 110px)',
+          height: 'clamp(80px, 22vw, 110px)',
+          objectFit: 'contain',
+          flexShrink: '0',
+        });
+
+        const text = document.createElement('div');
+        text.style.flex = '1';
+        text.innerHTML =
+          `<div style="color:#e9c76a;font-size:16px;font-weight:bold;">${w.name}${extra}</div>` +
+          `<div style="margin-top:4px;font-size:13px;">Level ${w.requiredLevel}+ &nbsp;•&nbsp; Damage ${w.damageMin}–${w.damageMax} &nbsp;•&nbsp; ${w.buyPrice} G</div>` +
+          `<div style="color:#b89a6a;margin-top:3px;font-size:12px;">${w.description}</div>`;
+
+        this.info.innerHTML = '';
+        this.info.appendChild(img);
+        this.info.appendChild(text);
       }
     } else {
       this.info.innerHTML = `<div style="color:#b89a6a;">Select a weapon to see details.</div>`;
