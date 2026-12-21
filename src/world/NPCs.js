@@ -17,10 +17,6 @@ const SHOP_DEFS = [
     "Tools, rope, torches. Everything a traveller needs.",
     "What are you buying today?"
   ]},
-  { id: 'food',       name: 'Ngozi',    color: 0xa0553a, lines: [
-    "Fresh stew, hot bread, cool water.",
-    "You look hungry, warrior."
-  ]},
   { id: 'questhall',  name: 'Elder Ade', color: 0x6a6a8a, lines: [
     "The old roads are not safe anymore.",
     "There is a task for one with your courage."
@@ -36,6 +32,7 @@ export class NPCSystem {
 
     this.npcs = [];
     this._player = null;
+    this._camera = null;
     this._nearest = null;
     this._talkTimer = 0;
     this._talkCheckInterval = 0.2;
@@ -43,10 +40,16 @@ export class NPCSystem {
 
     this._loader = new GLTFLoader();
     this._loader.setMeshoptDecoder(MeshoptDecoder);
-
     this._modelReady = false;
 
+    // Dialogue state
+    this._inDialog = false;
+    this._currentNpc = null;
+    this._lineIndex = 0;
+
     this._buildTalkButton();
+    this._buildDialogue();
+    this._buildVignette();
     this._loadBaseModel();
   }
 
@@ -74,11 +77,93 @@ export class NPCSystem {
       touchAction: 'manipulation',
     });
     this.talkBtn.addEventListener('click', () => {
-      if (this._nearest) {
-        console.log('[NPCSystem] talk clicked:', this._nearest.def.name);
+      if (this._nearest && !this._inDialog) {
+        this._startDialog(this._nearest);
       }
     });
     document.body.appendChild(this.talkBtn);
+  }
+
+  _buildDialogue() {
+    this.dialogWrap = document.createElement('div');
+    Object.assign(this.dialogWrap.style, {
+      position: 'fixed',
+      left: '5%',
+      right: '5%',
+      bottom: '20px',
+      zIndex: '1100',
+      display: 'none',
+      cursor: 'pointer',
+      userSelect: 'none',
+    });
+
+    const frame = document.createElement('div');
+    Object.assign(frame.style, {
+      background: 'linear-gradient(180deg, #1a1410 0%, #0e0b08 100%)',
+      border: '4px solid #8a6a3a',
+      boxShadow: 'inset 0 0 12px rgba(212,175,55,0.25), 0 4px 16px rgba(0,0,0,0.8)',
+      borderRadius: '6px',
+      padding: '18px 22px 14px 22px',
+      position: 'relative',
+    });
+
+    // Small name plate top-left inside frame
+    this.dialogName = document.createElement('div');
+    Object.assign(this.dialogName.style, {
+      position: 'absolute',
+      top: '-14px',
+      left: '18px',
+      background: '#1a1410',
+      border: '2px solid #8a6a3a',
+      color: '#e9c76a',
+      fontFamily: 'Georgia, serif',
+      fontSize: '13px',
+      padding: '2px 10px',
+      borderRadius: '4px',
+      letterSpacing: '1px',
+    });
+
+    this.dialogText = document.createElement('div');
+    Object.assign(this.dialogText.style, {
+      color: '#f2e6c8',
+      fontFamily: 'Georgia, serif',
+      fontSize: '16px',
+      lineHeight: '1.45',
+      minHeight: '52px',
+      paddingTop: '6px',
+    });
+
+    const hint = document.createElement('div');
+    hint.textContent = '▸ tap to continue';
+    Object.assign(hint.style, {
+      textAlign: 'right',
+      color: '#c9a24a',
+      fontFamily: 'Georgia, serif',
+      fontSize: '11px',
+      marginTop: '8px',
+      opacity: '0.75',
+    });
+
+    frame.appendChild(this.dialogName);
+    frame.appendChild(this.dialogText);
+    frame.appendChild(hint);
+    this.dialogWrap.appendChild(frame);
+
+    this.dialogWrap.addEventListener('click', () => this._nextLine());
+    document.body.appendChild(this.dialogWrap);
+  }
+
+  _buildVignette() {
+    this.vignette = document.createElement('div');
+    Object.assign(this.vignette.style, {
+      position: 'fixed',
+      inset: '0',
+      background: 'radial-gradient(circle at center, rgba(0,0,0,0) 40%, rgba(0,0,0,0.65) 100%)',
+      zIndex: '1080',
+      pointerEvents: 'none',
+      display: 'none',
+    });
+    document.body.appendChild(this.vignette);
   }
 
   _loadBaseModel() {
@@ -155,7 +240,62 @@ export class NPCSystem {
       position: new THREE.Vector3(wx, baseY, wz),
       worldX: wx,
       worldZ: wz,
+      worldY: baseY,
+      rotationY: R,
     });
+  }
+
+  _startDialog(npc) {
+    this._inDialog = true;
+    this._currentNpc = npc;
+    this._lineIndex = 0;
+
+    // Freeze player input
+    if (this._player) {
+      this._player.input.x = 0;
+      this._player.input.y = 0;
+    }
+
+    // Focus camera on NPC's face
+    if (!this._camera) {
+      this._camera = this.game.systems.find(
+        (s) => s.constructor && s.constructor.name === 'CameraSystem'
+      );
+    }
+    if (this._camera && this._camera.focusOn) {
+      const facePos = new THREE.Vector3(npc.worldX, npc.worldY + 1.6, npc.worldZ);
+      // Camera 2.2m in front of NPC (in the direction NPC is facing)
+      const fwd = new THREE.Vector3(Math.sin(npc.rotationY), 0, Math.cos(npc.rotationY));
+      const offset = fwd.clone().multiplyScalar(2.2);
+      offset.y = 0.25;
+      this._camera.focusOn(facePos, offset);
+    }
+
+    // Show UI
+    this.dialogName.textContent = npc.def.name;
+    this.dialogText.textContent = npc.def.lines[0] || '...';
+    this.dialogWrap.style.display = 'block';
+    this.vignette.style.display = 'block';
+  }
+
+  _nextLine() {
+    if (!this._inDialog || !this._currentNpc) return;
+    this._lineIndex++;
+    const lines = this._currentNpc.def.lines;
+    if (this._lineIndex >= lines.length) {
+      this._endDialog();
+      return;
+    }
+    this.dialogText.textContent = lines[this._lineIndex];
+  }
+
+  _endDialog() {
+    this._inDialog = false;
+    this._currentNpc = null;
+    this._lineIndex = 0;
+    this.dialogWrap.style.display = 'none';
+    this.vignette.style.display = 'none';
+    if (this._camera && this._camera.release) this._camera.release();
   }
 
   update(delta) {
@@ -199,7 +339,7 @@ export class NPCSystem {
     }
     if (nearest !== this._nearest) {
       this._nearest = nearest;
-      this.talkBtn.style.display = nearest ? 'block' : 'none';
+      this.talkBtn.style.display = (nearest && !this._inDialog) ? 'block' : 'none';
     }
   }
 }
