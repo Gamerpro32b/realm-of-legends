@@ -7,6 +7,7 @@ import { WEAPON_PAGES, getWeapon } from '../data/weapons.js';
  * - BUY: uses PlayerData.buyWeapon(); checks level + gold; confirms purchase.
  * - SELL tab: shows owned weapons; click to sell 1 (50% value).
  * - Uses PlayerData to store gold and inventory; no per-frame cost.
+ * - Icon onerror falls back to SVG (weapons.js iconFallback).
  */
 export class ShopUI {
   constructor(game, playerData) {
@@ -37,7 +38,6 @@ export class ShopUI {
       userSelect: 'none',
     });
 
-    // === Header ===
     const header = document.createElement('div');
     Object.assign(header.style, {
       display: 'flex',
@@ -87,7 +87,6 @@ export class ShopUI {
     header.appendChild(this.goldEl);
     header.appendChild(closeBtn);
 
-    // === Tabs ===
     const tabs = document.createElement('div');
     Object.assign(tabs.style, {
       display: 'flex',
@@ -121,7 +120,6 @@ export class ShopUI {
       tabs.appendChild(b);
       this.tabButtons.push(b);
     });
-    // Sell tab
     const sellTab = document.createElement('button');
     sellTab.textContent = 'SELL';
     Object.assign(sellTab.style, {
@@ -145,7 +143,6 @@ export class ShopUI {
     tabs.appendChild(sellTab);
     this.sellTabBtn = sellTab;
 
-    // === Content area (grid) ===
     this.grid = document.createElement('div');
     Object.assign(this.grid.style, {
       padding: '10px 14px',
@@ -156,7 +153,6 @@ export class ShopUI {
       overflowY: 'auto',
     });
 
-    // === Info panel ===
     this.info = document.createElement('div');
     Object.assign(this.info.style, {
       margin: '0 14px',
@@ -169,7 +165,6 @@ export class ShopUI {
       lineHeight: '1.4',
     });
 
-    // === Action row ===
     const actionRow = document.createElement('div');
     Object.assign(actionRow.style, {
       display: 'flex',
@@ -194,7 +189,9 @@ export class ShopUI {
       cursor: 'pointer',
       touchAction: 'manipulation',
     });
-    this.buyBtn.addEventListener('click', () => this._buy());
+    this.buyBtn.addEventListener('click', () => {
+      if (this.mode === 'buy') this._buy(); else this._sell();
+    });
 
     const hint = document.createElement('div');
     hint.id = 'shop-hint';
@@ -218,7 +215,6 @@ export class ShopUI {
 
     document.body.appendChild(this.root);
 
-    // Re-render when PlayerData changes
     this.data.onChange(() => { if (this.open) this._refresh(); });
   }
 
@@ -238,7 +234,6 @@ export class ShopUI {
 
   _items() {
     if (this.mode === 'sell') {
-      // Show unique weapons owned (one entry per owned id, with count badge)
       const counts = {};
       for (const id of this.data.inventory) counts[id] = (counts[id] || 0) + 1;
       return Object.entries(counts).map(([id, count]) => ({ weapon: getWeapon(id), count }))
@@ -248,10 +243,8 @@ export class ShopUI {
   }
 
   _refresh() {
-    // Gold
     this.goldEl.textContent = `${this.data.gold} G`;
 
-    // Tab highlight
     this.tabButtons.forEach((b, i) => {
       const active = this.mode === 'buy' && i === this.pageIndex;
       b.style.background = active ? '#70402B' : '#171817';
@@ -260,7 +253,6 @@ export class ShopUI {
     this.sellTabBtn.style.background = this.mode === 'sell' ? '#713D32' : '#171817';
     this.sellTabBtn.style.color = this.mode === 'sell' ? '#f2e6c8' : '#B88A38';
 
-    // Grid
     this.grid.innerHTML = '';
     const items = this._items();
     if (items.length === 0) {
@@ -291,6 +283,7 @@ export class ShopUI {
       const img = document.createElement('img');
       img.src = weapon.icon;
       img.alt = weapon.name;
+      img.onerror = () => { if (weapon.iconFallback) img.src = weapon.iconFallback; };
       Object.assign(img.style, { width: '56px', height: '56px', display: 'block', margin: '0 auto' });
       const name = document.createElement('div');
       name.textContent = weapon.name;
@@ -323,7 +316,6 @@ export class ShopUI {
       this.grid.appendChild(cell);
     }
 
-    // Info panel
     if (this.selectedId) {
       const w = getWeapon(this.selectedId);
       if (w) {
@@ -338,7 +330,6 @@ export class ShopUI {
       this.info.innerHTML = `<div style="color:#b89a6a;">Select a weapon to see details.</div>`;
     }
 
-    // Buy button label & state
     if (this.mode === 'buy') {
       this.buyBtn.textContent = 'BUY';
       this.buyBtn.disabled = !this.selectedId;
@@ -363,7 +354,6 @@ export class ShopUI {
       this.hintEl.style.color = '#e06060';
     }
     this._refresh();
-    // Auto-clear hint after 2.5s
     clearTimeout(this._hintTimer);
     this._hintTimer = setTimeout(() => { this.hintEl.textContent = ''; }, 2500);
   }
