@@ -42,7 +42,6 @@ export class NPCSystem {
     this._loader.setMeshoptDecoder(MeshoptDecoder);
     this._modelReady = false;
 
-    // Dialogue state
     this._inDialog = false;
     this._currentNpc = null;
     this._lineIndex = 0;
@@ -107,7 +106,6 @@ export class NPCSystem {
       position: 'relative',
     });
 
-    // Small name plate top-left inside frame
     this.dialogName = document.createElement('div');
     Object.assign(this.dialogName.style, {
       position: 'absolute',
@@ -250,28 +248,24 @@ export class NPCSystem {
     this._currentNpc = npc;
     this._lineIndex = 0;
 
-    // Freeze player input
     if (this._player) {
       this._player.input.x = 0;
       this._player.input.y = 0;
     }
 
-    // Focus camera on NPC's face
     if (!this._camera) {
       this._camera = this.game.systems.find(
         (s) => s.constructor && s.constructor.name === 'CameraSystem'
       );
     }
     if (this._camera && this._camera.focusOn) {
-      const facePos = new THREE.Vector3(npc.worldX, npc.worldY + 1.6, npc.worldZ);
-      // Camera 2.2m in front of NPC (in the direction NPC is facing)
+      const facePos = new THREE.Vector3(npc.worldX, npc.worldY + 1.55, npc.worldZ);
       const fwd = new THREE.Vector3(Math.sin(npc.rotationY), 0, Math.cos(npc.rotationY));
-      const offset = fwd.clone().multiplyScalar(2.2);
-      offset.y = 0.25;
+      const offset = fwd.clone().multiplyScalar(2.4);
+      offset.y = 0.05;
       this._camera.focusOn(facePos, offset);
     }
 
-    // Show UI
     this.dialogName.textContent = npc.def.name;
     this.dialogText.textContent = npc.def.lines[0] || '...';
     this.dialogWrap.style.display = 'block';
