@@ -163,7 +163,6 @@ weatherBtn.addEventListener('click', () => {
 });
 document.body.appendChild(weatherBtn);
 
-// Bag button — top-left under debug panel
 const bagBtn = document.createElement('button');
 bagBtn.id = 'bag-button';
 bagBtn.innerHTML = '🎒';
@@ -329,7 +328,7 @@ const debugSystem = {
         gold: playerData.gold,
         level: playerData.level,
         inventory: playerData.inventory.slice(),
-        equippedId: playerData.equippedId,
+        equipment: { ...playerData.equipment },
       });
     }
 
@@ -411,11 +410,12 @@ window.__terrain = terrainSystem;
         }
         if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
       }
-      if (typeof data.gold === 'number' || Array.isArray(data.inventory) || typeof data.level === 'number') {
+      if (typeof data.gold === 'number' || Array.isArray(data.inventory) || typeof data.level === 'number' || data.equipment) {
         playerData.fromJSON({
           gold: data.gold,
           level: data.level,
           inventory: data.inventory,
+          equipment: data.equipment,
           equippedId: data.equippedId,
         });
       }

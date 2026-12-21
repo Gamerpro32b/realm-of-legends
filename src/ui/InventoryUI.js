@@ -1,10 +1,11 @@
-import { WEAPONS, getWeapon } from '../data/weapons.js';
+import { getWeapon } from '../data/weapons.js';
+import { EQUIPMENT_SLOTS, slotForCategory } from '../data/equipmentSlots.js';
 
 /**
- * InventoryUI — fullscreen player inventory (Phase B).
- * Tabs: All / Weapons / Armour / Consumables / Accessories / Misc
- * Grid of owned items. Click item → info panel shows name, level, damage, price, description.
- * Placeholder buttons for + / − / SELL / DROP / USE (wired in Phase E).
+ * InventoryUI — fullscreen player inventory + equipment.
+ * Left: equipment slots + character preview card (name/level/gold/stats).
+ * Right: inventory grid + tabs.
+ * Bottom: info panel + action buttons (+ equip/use, − unequip/drop, SELL, DROP).
  */
 export class InventoryUI {
   constructor(game, playerData) {
@@ -12,8 +13,9 @@ export class InventoryUI {
     this.data = playerData;
 
     this.open = false;
-    this.tab = 'all';       // 'all' | 'weapons' | 'armour' | 'consumables' | 'accessories' | 'misc'
+    this.tab = 'all';
     this.selectedId = null;
+    this.selectedSource = 'inventory'; // 'inventory' | 'equipment:<slot>'
 
     this._build();
     this._refresh();
@@ -34,7 +36,7 @@ export class InventoryUI {
       userSelect: 'none',
     });
 
-    // === Header ===
+    // Header
     const header = document.createElement('div');
     Object.assign(header.style, {
       display: 'flex',
@@ -46,37 +48,21 @@ export class InventoryUI {
     });
     const title = document.createElement('div');
     title.textContent = 'INVENTORY';
-    Object.assign(title.style, {
-      color: '#B88A38',
-      fontSize: '14px',
-      letterSpacing: '2px',
-      fontWeight: 'bold',
-    });
+    Object.assign(title.style, { color: '#B88A38', fontSize: '14px', letterSpacing: '2px', fontWeight: 'bold' });
 
     this.goldEl = document.createElement('div');
     Object.assign(this.goldEl.style, {
-      color: '#e9c76a',
-      fontSize: '13px',
-      padding: '4px 10px',
-      border: '1px solid #70402B',
-      borderRadius: '4px',
-      background: 'rgba(0,0,0,0.35)',
-      minWidth: '90px',
-      textAlign: 'center',
+      color: '#e9c76a', fontSize: '13px', padding: '4px 10px',
+      border: '1px solid #70402B', borderRadius: '4px',
+      background: 'rgba(0,0,0,0.35)', minWidth: '90px', textAlign: 'center',
     });
 
     const closeBtn = document.createElement('button');
     closeBtn.textContent = '✕';
     Object.assign(closeBtn.style, {
-      background: '#1f1a14',
-      color: '#e9c76a',
-      border: '2px solid #B88A38',
-      borderRadius: '6px',
-      width: '40px',
-      height: '40px',
-      fontSize: '18px',
-      cursor: 'pointer',
-      touchAction: 'manipulation',
+      background: '#1f1a14', color: '#e9c76a', border: '2px solid #B88A38',
+      borderRadius: '6px', width: '40px', height: '40px', fontSize: '18px',
+      cursor: 'pointer', touchAction: 'manipulation',
     });
     closeBtn.addEventListener('click', () => this.close());
 
@@ -84,51 +70,7 @@ export class InventoryUI {
     header.appendChild(this.goldEl);
     header.appendChild(closeBtn);
 
-    // === Tabs ===
-    const tabs = document.createElement('div');
-    Object.assign(tabs.style, {
-      display: 'flex',
-      gap: '4px',
-      padding: '8px 10px',
-      background: '#0e0b08',
-      overflowX: 'auto',
-    });
-    const tabDefs = [
-      { id: 'all',         label: 'ALL' },
-      { id: 'weapons',     label: 'WEAPONS' },
-      { id: 'armour',      label: 'ARMOUR' },
-      { id: 'consumables', label: 'CONSUMABLES' },
-      { id: 'accessories', label: 'ACCESSORIES' },
-      { id: 'misc',        label: 'MISC' },
-    ];
-    this.tabButtons = {};
-    for (const t of tabDefs) {
-      const b = document.createElement('button');
-      b.textContent = t.label;
-      Object.assign(b.style, {
-        flex: '0 0 auto',
-        padding: '6px 10px',
-        background: '#171817',
-        color: '#B88A38',
-        border: '2px solid #70402B',
-        borderRadius: '4px',
-        fontFamily: 'Georgia, serif',
-        fontSize: '11px',
-        letterSpacing: '1px',
-        cursor: 'pointer',
-        touchAction: 'manipulation',
-        whiteSpace: 'nowrap',
-      });
-      b.addEventListener('click', () => {
-        this.tab = t.id;
-        this.selectedId = null;
-        this._refresh();
-      });
-      tabs.appendChild(b);
-      this.tabButtons[t.id] = b;
-    }
-
-    // === Grid ===
+    // Content wrapper
     const content = document.createElement('div');
     Object.assign(content.style, {
       display: 'flex',
@@ -137,17 +79,123 @@ export class InventoryUI {
       padding: '8px 14px 0 14px',
     });
 
+    // Top: left equipment+character / right inventory grid (side-by-side)
+    const topRow = document.createElement('div');
+    Object.assign(topRow.style, {
+      display: 'flex',
+      gap: '8px',
+      alignItems: 'flex-start',
+    });
+
+    // Equipment panel (left)
+    const equipPanel = document.createElement('div');
+    Object.assign(equipPanel.style, {
+      flex: '0 0 40%',
+      background: '#0e0b08',
+      border: '2px solid #70402B',
+      borderRadius: '8px',
+      padding: '8px',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '6px',
+    });
+
+    const equipTitle = document.createElement('div');
+    equipTitle.textContent = 'EQUIPMENT';
+    Object.assign(equipTitle.style, { color: '#B88A38', fontSize: '11px', letterSpacing: '2px', textAlign: 'center' });
+
+    // Character card (simple)
+    this.charCard = document.createElement('div');
+    Object.assign(this.charCard.style, {
+      background: 'linear-gradient(180deg, #1a1410 0%, #0e0b08 100%)',
+      border: '1px solid #70402B',
+      borderRadius: '6px',
+      padding: '8px',
+      fontSize: '11px',
+      lineHeight: '1.5',
+    });
+
+    // Slot grid 3x3
+    this.slotGrid = document.createElement('div');
+    Object.assign(this.slotGrid.style, {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(3, 1fr)',
+      gap: '4px',
+    });
+
+    equipPanel.appendChild(equipTitle);
+    equipPanel.appendChild(this.charCard);
+    equipPanel.appendChild(this.slotGrid);
+
+    // Inventory column (right)
+    const invCol = document.createElement('div');
+    Object.assign(invCol.style, {
+      flex: '1',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '6px',
+    });
+
+    // Tabs
+    const tabs = document.createElement('div');
+    Object.assign(tabs.style, {
+      display: 'flex',
+      gap: '4px',
+      overflowX: 'auto',
+    });
+    const tabDefs = [
+      { id: 'all', label: 'ALL' },
+      { id: 'weapons', label: 'WEAPONS' },
+      { id: 'armour', label: 'ARMOUR' },
+      { id: 'consumables', label: 'CONSUMABLES' },
+      { id: 'accessories', label: 'ACCESSORIES' },
+      { id: 'misc', label: 'MISC' },
+    ];
+    this.tabButtons = {};
+    for (const t of tabDefs) {
+      const b = document.createElement('button');
+      b.textContent = t.label;
+      Object.assign(b.style, {
+        flex: '0 0 auto',
+        padding: '6px 8px',
+        background: '#171817',
+        color: '#B88A38',
+        border: '2px solid #70402B',
+        borderRadius: '4px',
+        fontFamily: 'Georgia, serif',
+        fontSize: '10px',
+        letterSpacing: '1px',
+        cursor: 'pointer',
+        touchAction: 'manipulation',
+        whiteSpace: 'nowrap',
+      });
+      b.addEventListener('click', () => {
+        this.tab = t.id;
+        this.selectedId = null;
+        this.selectedSource = 'inventory';
+        this._refresh();
+      });
+      tabs.appendChild(b);
+      this.tabButtons[t.id] = b;
+    }
+
+    // Inventory grid
     this.grid = document.createElement('div');
     Object.assign(this.grid.style, {
       display: 'grid',
-      gridTemplateColumns: 'repeat(4, 1fr)',
+      gridTemplateColumns: 'repeat(3, 1fr)',
       gap: '6px',
-      maxHeight: '46vh',
+      maxHeight: '32vh',
       overflowY: 'auto',
-      paddingBottom: '4px',
     });
 
-    // === Info panel ===
+    invCol.appendChild(tabs);
+    invCol.appendChild(this.grid);
+
+    topRow.appendChild(equipPanel);
+    topRow.appendChild(invCol);
+
+    // Info panel
     this.info = document.createElement('div');
     Object.assign(this.info.style, {
       padding: '10px 14px',
@@ -162,10 +210,10 @@ export class InventoryUI {
       alignItems: 'center',
     });
 
-    content.appendChild(this.grid);
+    content.appendChild(topRow);
     content.appendChild(this.info);
 
-    // === Action row — placeholders for now (Phase E wires them) ===
+    // Action row
     const actionRow = document.createElement('div');
     Object.assign(actionRow.style, {
       display: 'flex',
@@ -191,9 +239,7 @@ export class InventoryUI {
         letterSpacing: '1px',
         cursor: 'pointer',
         touchAction: 'manipulation',
-        opacity: '0.45',
       });
-      b.disabled = true;
       return b;
     };
 
@@ -201,14 +247,11 @@ export class InventoryUI {
     this.minusBtn = mkBtn('−',    '#33304F');
     this.sellBtn  = mkBtn('SELL', '#713D32');
     this.dropBtn  = mkBtn('DROP', '#2a2a2a');
-    this.useBtn   = mkBtn('USE',  '#70402B');
 
-    // Wire the placeholder buttons to a "coming in Phase E" message on tap
-    for (const b of [this.plusBtn, this.minusBtn, this.sellBtn, this.dropBtn, this.useBtn]) {
-      b.addEventListener('click', () => {
-        this._showHint('Action coming in the next phase.');
-      });
-    }
+    this.plusBtn.addEventListener('click', () => this._actionPlus());
+    this.minusBtn.addEventListener('click', () => this._actionMinus());
+    this.sellBtn.addEventListener('click', () => this._actionSell());
+    this.dropBtn.addEventListener('click', () => this._actionDrop());
 
     const hint = document.createElement('div');
     Object.assign(hint.style, {
@@ -224,23 +267,15 @@ export class InventoryUI {
     actionRow.appendChild(this.minusBtn);
     actionRow.appendChild(this.sellBtn);
     actionRow.appendChild(this.dropBtn);
-    actionRow.appendChild(this.useBtn);
     actionRow.appendChild(hint);
 
     this.root.appendChild(header);
-    this.root.appendChild(tabs);
     this.root.appendChild(content);
     this.root.appendChild(actionRow);
 
     document.body.appendChild(this.root);
 
     this.data.onChange(() => { if (this.open) this._refresh(); });
-  }
-
-  _showHint(text) {
-    this.hintEl.textContent = text;
-    clearTimeout(this._hintTimer);
-    this._hintTimer = setTimeout(() => { this.hintEl.textContent = ''; }, 2000);
   }
 
   show() {
@@ -258,15 +293,20 @@ export class InventoryUI {
     if (this.open) this.close(); else this.show();
   }
 
+  _showHint(text, color = '#b89a6a') {
+    this.hintEl.textContent = text;
+    this.hintEl.style.color = color;
+    clearTimeout(this._hintTimer);
+    this._hintTimer = setTimeout(() => { this.hintEl.textContent = ''; }, 2500);
+  }
+
   _tabMatches(weapon) {
     if (this.tab === 'all') return true;
-    if (this.tab === 'weapons') return weapon.category === 'sword' || weapon.category === 'hammer' || weapon.category === 'axe';
-    // no armour/consumables/accessories/misc items yet
+    if (this.tab === 'weapons') return ['sword', 'hammer', 'axe'].includes(weapon.category);
     return false;
   }
 
   _items() {
-    // Group duplicates by id, keep count
     const counts = {};
     for (const id of this.data.inventory) counts[id] = (counts[id] || 0) + 1;
     const out = [];
@@ -282,6 +322,67 @@ export class InventoryUI {
   _refresh() {
     this.goldEl.textContent = `${this.data.gold} G`;
 
+    // Character card
+    const st = this.data.stats;
+    this.charCard.innerHTML =
+      `<div style="color:#e9c76a;font-weight:bold;">Hero</div>` +
+      `<div>Level: ${this.data.level}</div>` +
+      `<div>Gold: ${this.data.gold} G</div>` +
+      `<div>Attack: ${st.attackMin}–${st.attackMax}</div>` +
+      `<div>Defence: ${st.defence}</div>`;
+
+    // Slot grid
+    this.slotGrid.innerHTML = '';
+    for (const slot of EQUIPMENT_SLOTS) {
+      const equippedId = this.data.equipment[slot.id];
+      const w = equippedId ? getWeapon(equippedId) : null;
+      const selected = this.selectedSource === 'equipment:' + slot.id;
+
+      const cell = document.createElement('div');
+      Object.assign(cell.style, {
+        background: '#171817',
+        border: selected ? '3px solid #ffcc44' : '2px solid #3a2b1c',
+        borderRadius: '6px',
+        padding: '4px',
+        textAlign: 'center',
+        cursor: 'pointer',
+        minHeight: '52px',
+        position: 'relative',
+      });
+
+      const label = document.createElement('div');
+      label.textContent = slot.label;
+      Object.assign(label.style, {
+        fontSize: '8px', color: '#8a7a5a', textTransform: 'uppercase',
+        letterSpacing: '1px', marginBottom: '2px',
+      });
+      cell.appendChild(label);
+
+      if (w) {
+        const img = document.createElement('img');
+        img.src = w.icon;
+        img.alt = w.name;
+        img.onerror = () => { if (w.iconFallback) img.src = w.iconFallback; };
+        Object.assign(img.style, { width: '36px', height: '36px', objectFit: 'contain' });
+        cell.appendChild(img);
+      } else {
+        const e = document.createElement('div');
+        e.textContent = '—';
+        Object.assign(e.style, { fontSize: '18px', color: '#3a2b1c' });
+        cell.appendChild(e);
+      }
+
+      cell.addEventListener('click', () => {
+        if (equippedId) {
+          this.selectedId = equippedId;
+          this.selectedSource = 'equipment:' + slot.id;
+          this._refresh();
+        }
+      });
+
+      this.slotGrid.appendChild(cell);
+    }
+
     // Tabs highlight
     for (const [id, btn] of Object.entries(this.tabButtons)) {
       const active = id === this.tab;
@@ -296,29 +397,29 @@ export class InventoryUI {
       const empty = document.createElement('div');
       empty.textContent = 'Your bag is empty.';
       Object.assign(empty.style, {
-        gridColumn: '1 / span 4',
+        gridColumn: '1 / span 3',
         textAlign: 'center',
-        padding: '30px 0',
+        padding: '20px 0',
         color: '#8a7a5a',
-        fontSize: '13px',
+        fontSize: '12px',
       });
       this.grid.appendChild(empty);
     }
 
     for (const { weapon, count } of items) {
       const cell = document.createElement('div');
-      const selected = weapon.id === this.selectedId;
-      const isEquipped = this.data.equippedId === weapon.id;
+      const selected = this.selectedSource === 'inventory' && weapon.id === this.selectedId;
+      const equippedSlot = this.data.isEquipped(weapon.id);
       Object.assign(cell.style, {
         background: '#0e0b08',
         border: selected ? '3px solid #ffcc44' : '2px solid #3a2b1c',
         borderRadius: '8px',
-        padding: '8px 4px 6px 4px',
+        padding: '6px 4px 4px 4px',
         cursor: 'pointer',
         textAlign: 'center',
         boxShadow: selected ? '0 0 12px rgba(255,204,68,0.55)' : 'none',
         position: 'relative',
-        minHeight: '100px',
+        minHeight: '86px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -331,8 +432,8 @@ export class InventoryUI {
       img.alt = weapon.name;
       img.onerror = () => { if (weapon.iconFallback) img.src = weapon.iconFallback; };
       Object.assign(img.style, {
-        width: 'clamp(48px, 16vw, 72px)',
-        height: 'clamp(48px, 16vw, 72px)',
+        width: 'clamp(40px, 13vw, 60px)',
+        height: 'clamp(40px, 13vw, 60px)',
         objectFit: 'contain',
         display: 'block',
         margin: '0 auto 2px auto',
@@ -341,12 +442,8 @@ export class InventoryUI {
       const name = document.createElement('div');
       name.textContent = weapon.name;
       Object.assign(name.style, {
-        fontSize: '10px',
-        color: '#e9c76a',
-        whiteSpace: 'nowrap',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        maxWidth: '100%',
+        fontSize: '9px', color: '#e9c76a',
+        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
       });
 
       cell.appendChild(img);
@@ -356,36 +453,26 @@ export class InventoryUI {
         const badge = document.createElement('div');
         badge.textContent = '×' + count;
         Object.assign(badge.style, {
-          position: 'absolute',
-          top: '4px',
-          right: '6px',
-          fontSize: '11px',
-          color: '#f2e6c8',
-          background: 'rgba(0,0,0,0.7)',
-          padding: '1px 5px',
-          borderRadius: '3px',
+          position: 'absolute', top: '4px', right: '6px', fontSize: '10px',
+          color: '#f2e6c8', background: 'rgba(0,0,0,0.7)',
+          padding: '1px 5px', borderRadius: '3px',
         });
         cell.appendChild(badge);
       }
-      if (isEquipped) {
+      if (equippedSlot) {
         const eq = document.createElement('div');
         eq.textContent = 'EQ';
         Object.assign(eq.style, {
-          position: 'absolute',
-          top: '4px',
-          left: '6px',
-          fontSize: '10px',
-          color: '#e9c76a',
-          background: 'rgba(51,48,79,0.9)',
-          padding: '1px 5px',
-          borderRadius: '3px',
-          letterSpacing: '1px',
+          position: 'absolute', top: '4px', left: '6px', fontSize: '9px',
+          color: '#e9c76a', background: 'rgba(51,48,79,0.9)',
+          padding: '1px 5px', borderRadius: '3px', letterSpacing: '1px',
         });
         cell.appendChild(eq);
       }
 
       cell.addEventListener('click', () => {
         this.selectedId = weapon.id;
+        this.selectedSource = 'inventory';
         this._refresh();
       });
 
@@ -397,26 +484,25 @@ export class InventoryUI {
       const w = getWeapon(this.selectedId);
       if (w) {
         const owned = this.data.countOf(w.id);
-        const extra = owned > 0 ? ` • Owned: ${owned}` : '';
-        const equipped = this.data.equippedId === w.id ? ' • EQUIPPED' : '';
+        const equippedSlot = this.data.isEquipped(w.id);
+        const equippedText = equippedSlot ? ` • EQUIPPED (${equippedSlot})` : '';
 
         const img = document.createElement('img');
         img.src = w.icon;
         img.alt = w.name;
         img.onerror = () => { if (w.iconFallback) img.src = w.iconFallback; };
         Object.assign(img.style, {
-          width: 'clamp(64px, 18vw, 96px)',
-          height: 'clamp(64px, 18vw, 96px)',
-          objectFit: 'contain',
-          flexShrink: '0',
+          width: 'clamp(56px, 16vw, 80px)',
+          height: 'clamp(56px, 16vw, 80px)',
+          objectFit: 'contain', flexShrink: '0',
         });
 
         const text = document.createElement('div');
         text.style.flex = '1';
         text.innerHTML =
-          `<div style="color:#e9c76a;font-size:15px;font-weight:bold;">${w.name}${extra}${equipped}</div>` +
-          `<div style="margin-top:3px;font-size:12px;">Level ${w.requiredLevel}+ &nbsp;•&nbsp; Damage ${w.damageMin}–${w.damageMax} &nbsp;•&nbsp; ${w.buyPrice} G</div>` +
-          `<div style="color:#b89a6a;margin-top:2px;font-size:11px;">${w.description}</div>`;
+          `<div style="color:#e9c76a;font-size:14px;font-weight:bold;">${w.name}${owned > 0 ? ` • Owned: ${owned}` : ''}${equippedText}</div>` +
+          `<div style="margin-top:3px;font-size:11px;">Level ${w.requiredLevel}+ &nbsp;•&nbsp; Damage ${w.damageMin}–${w.damageMax} &nbsp;•&nbsp; ${w.buyPrice} G</div>` +
+          `<div style="color:#b89a6a;margin-top:2px;font-size:10px;">${w.description}</div>`;
 
         this.info.innerHTML = '';
         this.info.appendChild(img);
@@ -424,6 +510,86 @@ export class InventoryUI {
       }
     } else {
       this.info.innerHTML = `<div style="color:#b89a6a;">Select an item to see details.</div>`;
+    }
+
+    // Enable / disable buttons based on selection
+    const selItem = this.selectedId ? getWeapon(this.selectedId) : null;
+    const inInv = selItem && this.data.inventory.includes(selItem.id);
+    const isEq = selItem && this.data.isEquipped(selItem.id);
+
+    this.plusBtn.disabled = !inInv;
+    this.plusBtn.style.opacity = inInv ? '1' : '0.4';
+
+    this.minusBtn.disabled = !selItem || (!inInv && !isEq);
+    this.minusBtn.style.opacity = (!selItem || (!inInv && !isEq)) ? '0.4' : '1';
+
+    this.sellBtn.disabled = !inInv;
+    this.sellBtn.style.opacity = inInv ? '1' : '0.4';
+
+    this.dropBtn.disabled = !inInv;
+    this.dropBtn.style.opacity = inInv ? '1' : '0.4';
+  }
+
+  // === ACTIONS ===
+  _actionPlus() {
+    const w = this.selectedId ? getWeapon(this.selectedId) : null;
+    if (!w) return;
+    if (!this.data.inventory.includes(w.id)) { this._showHint('Not in inventory.', '#e06060'); return; }
+    const res = this.data.equipWeapon(w.id);
+    if (res.ok) {
+      this.selectedSource = 'equipment:' + res.slot;
+      this._showHint(`Equipped ${w.name}.`, '#8adf8a');
+    } else {
+      this._showHint(res.reason || 'Cannot equip.', '#e06060');
+    }
+    this._refresh();
+  }
+
+  _actionMinus() {
+    const w = this.selectedId ? getWeapon(this.selectedId) : null;
+    if (!w) return;
+    const slot = this.data.isEquipped(w.id);
+    if (slot) {
+      const res = this.data.unequipSlot(slot);
+      if (res.ok) {
+        this.selectedSource = 'inventory';
+        this._showHint(`Unequipped ${w.name}.`, '#8adf8a');
+      }
+      this._refresh();
+      return;
+    }
+    // Not equipped → ask to drop
+    this._actionDrop(true);
+  }
+
+  _actionSell() {
+    const w = this.selectedId ? getWeapon(this.selectedId) : null;
+    if (!w) return;
+    if (this.data.isEquipped(w.id)) { this._showHint('Unequip first.', '#e06060'); return; }
+    if (!confirm(`Sell ${w.name} for ${w.sellPrice} G?`)) return;
+    const res = this.data.sellWeapon(w);
+    if (res.ok) {
+      this._showHint(`Sold ${w.name} — ${w.sellPrice} G.`, '#8adf8a');
+      this.selectedId = null;
+      this._refresh();
+    } else {
+      this._showHint(res.reason || 'Cannot sell.', '#e06060');
+    }
+  }
+
+  _actionDrop(confirmed = false) {
+    const w = this.selectedId ? getWeapon(this.selectedId) : null;
+    if (!w) return;
+    if (this.data.isEquipped(w.id)) { this._showHint('Unequip first.', '#e06060'); return; }
+    if (!this.data.inventory.includes(w.id)) { this._showHint('Not in inventory.', '#e06060'); return; }
+    if (!confirmed && !confirm(`Drop ${w.name}? This is permanent.`)) return;
+    const res = this.data.dropWeapon(w.id);
+    if (res.ok) {
+      this._showHint(`Dropped ${w.name}.`, '#e9c76a');
+      this.selectedId = null;
+      this._refresh();
+    } else {
+      this._showHint(res.reason || 'Cannot drop.', '#e06060');
     }
   }
 
