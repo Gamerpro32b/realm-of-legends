@@ -23,6 +23,7 @@ import { LoadingScreen } from './ui/LoadingScreen.js';
 import { SaveManager } from './systems/SaveManager.js';
 import { PlayerData } from './systems/PlayerData.js';
 import { ShopUI } from './ui/ShopUI.js';
+import { InventoryUI } from './ui/InventoryUI.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -122,6 +123,9 @@ const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisi
 game.addSystem(playerSystem);
 
 const shopUI = new ShopUI(game, playerData);
+const inventoryUI = new InventoryUI(game, playerData);
+window.__shopUI = shopUI;
+window.__inventoryUI = inventoryUI;
 
 let villageSystem = null;
 
@@ -159,6 +163,34 @@ weatherBtn.addEventListener('click', () => {
 });
 document.body.appendChild(weatherBtn);
 
+// Bag button — top-left under debug panel
+const bagBtn = document.createElement('button');
+bagBtn.id = 'bag-button';
+bagBtn.innerHTML = '🎒';
+Object.assign(bagBtn.style, {
+  position: 'fixed',
+  top: '170px',
+  left: '10px',
+  width: '52px',
+  height: '52px',
+  borderRadius: '50%',
+  background: 'radial-gradient(circle at 30% 30%, #8a6a3a, #3a2b1c)',
+  border: '3px solid #ffe4b5',
+  color: '#fff',
+  fontSize: '24px',
+  lineHeight: '44px',
+  textAlign: 'center',
+  cursor: 'pointer',
+  zIndex: '1050',
+  boxShadow: '0 0 10px rgba(0,0,0,0.6)',
+  touchAction: 'manipulation',
+});
+bagBtn.addEventListener('click', () => {
+  if (shopUI.open) return;
+  inventoryUI.toggle();
+});
+document.body.appendChild(bagBtn);
+
 const chunkManager = new ChunkManager(game, {
   terrain: terrainSystem,
   trees: treeSystem,
@@ -171,6 +203,9 @@ const chunkManager = new ChunkManager(game, {
 });
 
 chunkManager.onZoneBoundary = (nextZone, prevZone) => {
+  if (inventoryUI.open) inventoryUI.close();
+  if (shopUI.open) shopUI.close();
+
   loading.show(
     `Entering ${nextZone.name}`,
     nextZone.climate.toUpperCase() + ' climate'
@@ -210,8 +245,7 @@ game.addSystem(joystick);
 
 const wireSystem = {
   update() {
-    // Freeze player input while a shop overlay is open
-    if (shopUI.open) {
+    if (shopUI.open || inventoryUI.open) {
       playerSystem.input.x = 0;
       playerSystem.input.y = 0;
       return;
@@ -377,7 +411,6 @@ window.__terrain = terrainSystem;
         }
         if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
       }
-      // Restore gold/level/inventory if present
       if (typeof data.gold === 'number' || Array.isArray(data.inventory) || typeof data.level === 'number') {
         playerData.fromJSON({
           gold: data.gold,
