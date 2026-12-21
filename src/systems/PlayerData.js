@@ -1,16 +1,16 @@
 /**
  * PlayerData — gold, level, inventory, and equipment.
- * Persists through SaveManager (adds `gold`, `level`, `inventory`, `equippedId` to the save payload).
- * No dependencies.
+ * Persists through SaveManager (gold, level, inventory, equippedId).
+ * Equipping does NOT remove the item from inventory — it only sets equippedId.
+ * Combat system later will read equippedId → getWeapon(id) → damageMin/damageMax/attackSpeed.
  */
 export class PlayerData {
   constructor(options = {}) {
     this.gold = options.gold ?? 500;
     this.level = options.level ?? 1;
-    this.inventory = []; // array of weapon ids (duplicates allowed)
-    this.equippedId = null;
+    this.inventory = [];     // array of weapon ids (duplicates allowed)
+    this.equippedId = null;  // weapon id currently equipped, or null
 
-    // Event listeners — UI can subscribe
     this._listeners = new Set();
   }
 
@@ -23,7 +23,6 @@ export class PlayerData {
     }
   }
 
-  /** Attempt to buy a weapon by id. Returns { ok, reason }. */
   buyWeapon(weapon) {
     if (!weapon) return { ok: false, reason: 'Unknown item.' };
     if (this.level < weapon.requiredLevel) {
@@ -33,12 +32,11 @@ export class PlayerData {
       return { ok: false, reason: `Not enough gold (need ${weapon.buyPrice} G).` };
     }
     this.gold -= weapon.buyPrice;
-    this.inventory.push(weapon.id);   // duplicates allowed
+    this.inventory.push(weapon.id);
     this._emit();
     return { ok: true };
   }
 
-  /** Attempt to sell a weapon by id (must be in inventory). */
   sellWeapon(weapon) {
     if (!weapon) return { ok: false, reason: 'Unknown item.' };
     const idx = this.inventory.indexOf(weapon.id);
@@ -46,6 +44,24 @@ export class PlayerData {
     this.inventory.splice(idx, 1);
     this.gold += weapon.sellPrice || Math.floor(weapon.buyPrice * 0.5);
     if (this.equippedId === weapon.id) this.equippedId = null;
+    this._emit();
+    return { ok: true };
+  }
+
+  /** Equip an owned weapon by id. Duplicates of the same id are fine. */
+  equipWeapon(weaponId) {
+    if (!weaponId) return { ok: false, reason: 'Unknown item.' };
+    if (!this.inventory.includes(weaponId)) {
+      return { ok: false, reason: 'You do not own this weapon.' };
+    }
+    this.equippedId = weaponId;
+    this._emit();
+    return { ok: true };
+  }
+
+  unequipWeapon() {
+    if (!this.equippedId) return { ok: false, reason: 'Nothing equipped.' };
+    this.equippedId = null;
     this._emit();
     return { ok: true };
   }

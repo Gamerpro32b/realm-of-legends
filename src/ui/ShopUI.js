@@ -3,9 +3,11 @@ import { WEAPON_PAGES, getWeapon } from '../data/weapons.js';
 /**
  * ShopUI — fullscreen Blacksmith shop.
  * - 3 tabs: Swords / Hammers / Axes — 6 weapons per page.
- * - Bigger icons (90–120px responsive), taller slots, larger info-panel artwork.
- * - BUY / SELL unchanged: uses PlayerData.buyWeapon() / sellWeapon().
- * - Icon onerror falls back to SVG (weapons.js iconFallback).
+ * - BUY: PlayerData.buyWeapon() (level + gold checks).
+ * - SELL: owned weapons; click SELL → 50% value.
+ * - EQUIP / UNEQUIP: only in SELL tab when an owned weapon is selected.
+ *   Equipping does NOT remove the item from inventory — it only sets equippedId.
+ * - Icons use PNG with SVG onerror fallback.
  */
 export class ShopUI {
   constructor(game, playerData) {
@@ -36,7 +38,6 @@ export class ShopUI {
       userSelect: 'none',
     });
 
-    // === Header ===
     const header = document.createElement('div');
     Object.assign(header.style, {
       display: 'flex',
@@ -86,7 +87,6 @@ export class ShopUI {
     header.appendChild(this.goldEl);
     header.appendChild(closeBtn);
 
-    // === Tabs ===
     const tabs = document.createElement('div');
     Object.assign(tabs.style, {
       display: 'flex',
@@ -143,7 +143,6 @@ export class ShopUI {
     tabs.appendChild(sellTab);
     this.sellTabBtn = sellTab;
 
-    // === Content wrapper (grid + info side-by-side on wide screens; stacked on phone) ===
     const content = document.createElement('div');
     Object.assign(content.style, {
       display: 'flex',
@@ -152,7 +151,6 @@ export class ShopUI {
       padding: '8px 14px 0 14px',
     });
 
-    // === Grid ===
     this.grid = document.createElement('div');
     Object.assign(this.grid.style, {
       display: 'grid',
@@ -162,7 +160,6 @@ export class ShopUI {
       overflowY: 'auto',
     });
 
-    // === Info panel ===
     this.info = document.createElement('div');
     Object.assign(this.info.style, {
       padding: '10px 14px',
@@ -180,7 +177,6 @@ export class ShopUI {
     content.appendChild(this.grid);
     content.appendChild(this.info);
 
-    // === Action row ===
     const actionRow = document.createElement('div');
     Object.assign(actionRow.style, {
       display: 'flex',
@@ -188,6 +184,7 @@ export class ShopUI {
       padding: '10px 14px 16px 14px',
       justifyContent: 'space-between',
       alignItems: 'center',
+      flexWrap: 'wrap',
     });
 
     this.buyBtn = document.createElement('button');
@@ -209,10 +206,29 @@ export class ShopUI {
       if (this.mode === 'buy') this._buy(); else this._sell();
     });
 
+    // EQUIP / UNEQUIP button (hidden unless SELL mode + owned weapon selected)
+    this.equipBtn = document.createElement('button');
+    this.equipBtn.textContent = 'EQUIP';
+    Object.assign(this.equipBtn.style, {
+      flex: '1',
+      padding: '12px 8px',
+      background: '#33304F',
+      color: '#e9c76a',
+      border: '2px solid #B88A38',
+      borderRadius: '6px',
+      fontFamily: 'Georgia, serif',
+      fontSize: '15px',
+      letterSpacing: '2px',
+      cursor: 'pointer',
+      touchAction: 'manipulation',
+      display: 'none',
+    });
+    this.equipBtn.addEventListener('click', () => this._equipToggle());
+
     const hint = document.createElement('div');
     hint.id = 'shop-hint';
     Object.assign(hint.style, {
-      flex: '2',
+      flexBasis: '100%',
       fontSize: '12px',
       color: '#e9c76a',
       textAlign: 'center',
@@ -221,6 +237,7 @@ export class ShopUI {
     this.hintEl = hint;
 
     actionRow.appendChild(this.buyBtn);
+    actionRow.appendChild(this.equipBtn);
     actionRow.appendChild(hint);
 
     this.root.appendChild(header);
@@ -285,6 +302,7 @@ export class ShopUI {
     for (const { weapon, count } of items) {
       const cell = document.createElement('div');
       const selected = weapon.id === this.selectedId;
+      const isEquipped = this.data.equippedId === weapon.id;
       Object.assign(cell.style, {
         background: '#0e0b08',
         border: selected ? '3px solid #ffcc44' : '2px solid #3a2b1c',
@@ -313,7 +331,6 @@ export class ShopUI {
         objectFit: 'contain',
         display: 'block',
         margin: '0 auto 2px auto',
-        imageRendering: 'auto',
       });
 
       const name = document.createElement('div');
@@ -330,10 +347,7 @@ export class ShopUI {
 
       const meta = document.createElement('div');
       meta.textContent = `Lv ${weapon.requiredLevel}+ · ${weapon.buyPrice} G`;
-      Object.assign(meta.style, {
-        fontSize: '10px',
-        color: '#b89a6a',
-      });
+      Object.assign(meta.style, { fontSize: '10px', color: '#b89a6a' });
 
       cell.appendChild(img);
       cell.appendChild(name);
@@ -354,6 +368,22 @@ export class ShopUI {
         });
         cell.appendChild(badge);
       }
+      if (isEquipped) {
+        const eq = document.createElement('div');
+        eq.textContent = 'EQUIPPED';
+        Object.assign(eq.style, {
+          position: 'absolute',
+          top: '6px',
+          left: '8px',
+          fontSize: '10px',
+          color: '#e9c76a',
+          background: 'rgba(51,48,79,0.9)',
+          padding: '1px 6px',
+          borderRadius: '3px',
+          letterSpacing: '1px',
+        });
+        cell.appendChild(eq);
+      }
 
       cell.addEventListener('click', () => {
         this.selectedId = weapon.id;
@@ -363,12 +393,12 @@ export class ShopUI {
       this.grid.appendChild(cell);
     }
 
-    // Info panel — larger artwork + readable text
     if (this.selectedId) {
       const w = getWeapon(this.selectedId);
       if (w) {
         const owned = this.data.countOf(w.id);
         const extra = owned > 0 ? ` • Owned: ${owned}` : '';
+        const equipped = this.data.equippedId === w.id ? ' • EQUIPPED' : '';
 
         const img = document.createElement('img');
         img.src = w.icon;
@@ -384,7 +414,7 @@ export class ShopUI {
         const text = document.createElement('div');
         text.style.flex = '1';
         text.innerHTML =
-          `<div style="color:#e9c76a;font-size:16px;font-weight:bold;">${w.name}${extra}</div>` +
+          `<div style="color:#e9c76a;font-size:16px;font-weight:bold;">${w.name}${extra}${equipped}</div>` +
           `<div style="margin-top:4px;font-size:13px;">Level ${w.requiredLevel}+ &nbsp;•&nbsp; Damage ${w.damageMin}–${w.damageMax} &nbsp;•&nbsp; ${w.buyPrice} G</div>` +
           `<div style="color:#b89a6a;margin-top:3px;font-size:12px;">${w.description}</div>`;
 
@@ -400,10 +430,20 @@ export class ShopUI {
       this.buyBtn.textContent = 'BUY';
       this.buyBtn.disabled = !this.selectedId;
       this.buyBtn.style.opacity = this.selectedId ? '1' : '0.45';
+      this.equipBtn.style.display = 'none';
     } else {
       this.buyBtn.textContent = 'SELL';
       this.buyBtn.disabled = !this.selectedId;
       this.buyBtn.style.opacity = this.selectedId ? '1' : '0.45';
+      // Show equip button only in sell tab when selected weapon is owned
+      const w = this.selectedId ? getWeapon(this.selectedId) : null;
+      const owned = w && this.data.countOf(w.id) > 0;
+      if (owned) {
+        this.equipBtn.style.display = 'block';
+        this.equipBtn.textContent = (this.data.equippedId === w.id) ? 'UNEQUIP' : 'EQUIP';
+      } else {
+        this.equipBtn.style.display = 'none';
+      }
     }
   }
 
@@ -435,6 +475,31 @@ export class ShopUI {
     } else {
       this.hintEl.textContent = res.reason;
       this.hintEl.style.color = '#e06060';
+    }
+    this._refresh();
+    clearTimeout(this._hintTimer);
+    this._hintTimer = setTimeout(() => { this.hintEl.textContent = ''; }, 2500);
+  }
+
+  _equipToggle() {
+    if (!this.selectedId) return;
+    const w = getWeapon(this.selectedId);
+    if (!w) return;
+    if (this.data.equippedId === w.id) {
+      const res = this.data.unequipWeapon();
+      if (res.ok) {
+        this.hintEl.textContent = `Unequipped ${w.name}.`;
+        this.hintEl.style.color = '#e9c76a';
+      }
+    } else {
+      const res = this.data.equipWeapon(w.id);
+      if (res.ok) {
+        this.hintEl.textContent = `Equipped ${w.name}.`;
+        this.hintEl.style.color = '#8adf8a';
+      } else {
+        this.hintEl.textContent = res.reason;
+        this.hintEl.style.color = '#e06060';
+      }
     }
     this._refresh();
     clearTimeout(this._hintTimer);
