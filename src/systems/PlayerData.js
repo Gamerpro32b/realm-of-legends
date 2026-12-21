@@ -2,15 +2,20 @@ import { emptyEquipment, slotForCategory } from '../data/equipmentSlots.js';
 import { getWeapon } from '../data/weapons.js';
 
 /**
- * PlayerData — gold, level, inventory, multi-slot equipment, computed stats.
- * Persists through SaveManager: gold, level, inventory[], equipment{}.
- * Duplicates allowed in inventory (array of ids).
- * Equipment is an object: { helmet, amulet, ring, mainHand, offHand, chest, arms, legs, feet }.
+ * PlayerData — gold, level, XP, health, stamina, skill points, inventory, equipment, computed stats.
+ * Persists through SaveManager. Duplicates allowed in inventory.
+ * Equipment: { helmet, amulet, ring, mainHand, offHand, chest, arms, legs, feet }.
  */
 export class PlayerData {
   constructor(options = {}) {
     this.gold = options.gold ?? 500;
     this.level = options.level ?? 1;
+    this.xp = options.xp ?? 0;
+    this.health = options.health ?? 100;
+    this.maxHealth = options.maxHealth ?? 100;
+    this.stamina = options.stamina ?? 100;
+    this.maxStamina = options.maxStamina ?? 100;
+    this.skillPoints = options.skillPoints ?? 0;
     this.inventory = [];
     this.equipment = emptyEquipment();
 
@@ -26,6 +31,10 @@ export class PlayerData {
     }
   }
 
+  get xpNext() {
+    return this.level * 100;
+  }
+
   // === BUY / SELL ===
   buyWeapon(weapon) {
     if (!weapon) return { ok: false, reason: 'Unknown item.' };
@@ -39,7 +48,6 @@ export class PlayerData {
 
   sellWeapon(weapon) {
     if (!weapon) return { ok: false, reason: 'Unknown item.' };
-    // Refuse if equipped
     for (const slot of Object.keys(this.equipment)) {
       if (this.equipment[slot] === weapon.id) {
         return { ok: false, reason: 'Unequip first before selling.' };
@@ -54,7 +62,6 @@ export class PlayerData {
   }
 
   // === EQUIP / UNEQUIP ===
-  /** Equip item by id to the correct slot for its category. */
   equipWeapon(weaponId) {
     const item = getWeapon(weaponId);
     if (!item) return { ok: false, reason: 'Unknown item.' };
@@ -64,10 +71,8 @@ export class PlayerData {
     const slot = slotForCategory(item.category);
     if (!slot) return { ok: false, reason: 'This item cannot be equipped.' };
 
-    // remove 1 from inventory
     this.inventory.splice(this.inventory.indexOf(weaponId), 1);
 
-    // if slot occupied, put old item back in inventory
     if (this.equipment[slot]) {
       this.inventory.push(this.equipment[slot]);
     }
@@ -77,7 +82,6 @@ export class PlayerData {
     return { ok: true, slot };
   }
 
-  /** Unequip a slot back into inventory. */
   unequipSlot(slot) {
     const id = this.equipment[slot];
     if (!id) return { ok: false, reason: 'Slot is empty.' };
@@ -87,7 +91,6 @@ export class PlayerData {
     return { ok: true, id };
   }
 
-  /** Drop one item id from inventory (unequipped only). */
   dropWeapon(weaponId) {
     const idx = this.inventory.indexOf(weaponId);
     if (idx === -1) return { ok: false, reason: 'You do not own this item.' };
@@ -96,11 +99,9 @@ export class PlayerData {
     return { ok: true };
   }
 
-  // === HELPERS ===
   countOf(id) {
     let n = 0;
     for (const it of this.inventory) if (it === id) n++;
-    // also count equipped copies
     for (const slot of Object.keys(this.equipment)) if (this.equipment[slot] === id) n++;
     return n;
   }
@@ -110,13 +111,12 @@ export class PlayerData {
     return null;
   }
 
-  /** Computed stats from equipment. Base stats go here later. */
+  /** Computed stats — base + equipped bonuses. */
   get stats() {
-    const base = { attackMin: 1, attackMax: 3, attackSpeed: 1.0, defence: 0 };
-    let attackMin = base.attackMin;
-    let attackMax = base.attackMax;
-    let attackSpeed = base.attackSpeed;
-    let defence = base.defence;
+    let attackMin = 1;
+    let attackMax = 3;
+    let attackSpeed = 1.0;
+    let defence = 0;
 
     const mh = this.equipment.mainHand ? getWeapon(this.equipment.mainHand) : null;
     if (mh) {
@@ -124,14 +124,26 @@ export class PlayerData {
       attackMax += mh.damageMax;
       attackSpeed = mh.attackSpeed || attackSpeed;
     }
-    // offHand / armour bonuses can be added later
-    return { attackMin, attackMax, attackSpeed, defence };
+    return {
+      attackMin, attackMax, attackSpeed, defence,
+      xp: this.xp, xpNext: this.xpNext,
+      health: this.health, maxHealth: this.maxHealth,
+      stamina: this.stamina, maxStamina: this.maxStamina,
+      speed: 100,
+      skillPoints: this.skillPoints,
+    };
   }
 
   toJSON() {
     return {
       gold: this.gold,
       level: this.level,
+      xp: this.xp,
+      health: this.health,
+      maxHealth: this.maxHealth,
+      stamina: this.stamina,
+      maxStamina: this.maxStamina,
+      skillPoints: this.skillPoints,
       inventory: this.inventory.slice(),
       equipment: { ...this.equipment },
     };
@@ -141,11 +153,16 @@ export class PlayerData {
     if (!data) return;
     if (typeof data.gold === 'number') this.gold = data.gold;
     if (typeof data.level === 'number') this.level = data.level;
+    if (typeof data.xp === 'number') this.xp = data.xp;
+    if (typeof data.health === 'number') this.health = data.health;
+    if (typeof data.maxHealth === 'number') this.maxHealth = data.maxHealth;
+    if (typeof data.stamina === 'number') this.stamina = data.stamina;
+    if (typeof data.maxStamina === 'number') this.maxStamina = data.maxStamina;
+    if (typeof data.skillPoints === 'number') this.skillPoints = data.skillPoints;
     if (Array.isArray(data.inventory)) this.inventory = data.inventory.slice();
     if (data.equipment && typeof data.equipment === 'object') {
       this.equipment = { ...emptyEquipment(), ...data.equipment };
     } else if (typeof data.equippedId === 'string' && data.equippedId) {
-      // migrate old save: equippedId → equipment.mainHand
       this.equipment = emptyEquipment();
       this.equipment.mainHand = data.equippedId;
     }

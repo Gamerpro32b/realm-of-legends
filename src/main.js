@@ -32,8 +32,6 @@ const saveManager = new SaveManager();
 const playerData = new PlayerData({ gold: 500, level: 1 });
 window.__player = playerData;
 
-// Orientation lock — must be called from a user gesture (first tap).
-// Chrome may silently ignore if not supported — the rotate-hint in index.html covers the fallback.
 const tryLockLandscape = () => {
   try {
     if (screen.orientation && screen.orientation.lock) {
@@ -332,6 +330,7 @@ const debugSystem = {
     autosaveTimer += delta;
     if (autosaveTimer >= 10) {
       autosaveTimer = 0;
+      const pd = playerData.toJSON();
       saveManager.save({
         playerX: playerSystem.position.x,
         playerY: playerSystem.position.y,
@@ -339,10 +338,7 @@ const debugSystem = {
         zoneId: zoneSystem.zoneId,
         weather: weatherSystem.state,
         hour: timeSystem.getHour(),
-        gold: playerData.gold,
-        level: playerData.level,
-        inventory: playerData.inventory.slice(),
-        equipment: { ...playerData.equipment },
+        ...pd,
       });
     }
 
@@ -425,13 +421,7 @@ window.__terrain = terrainSystem;
         if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
       }
       if (typeof data.gold === 'number' || Array.isArray(data.inventory) || typeof data.level === 'number' || data.equipment) {
-        playerData.fromJSON({
-          gold: data.gold,
-          level: data.level,
-          inventory: data.inventory,
-          equipment: data.equipment,
-          equippedId: data.equippedId,
-        });
+        playerData.fromJSON(data);
       }
     }
   }
