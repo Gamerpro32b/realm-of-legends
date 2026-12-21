@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VillageTextures } from './VillageTextures.js';
 import { assetManager } from '../assets/AssetManager.js';
 import { BuildingSystem } from './Buildings.js';
+import { FenceSystem } from './Fence.js';
 
 export class VillageSystem {
   constructor(game, terrainSystem, collisionsSystem, zoneConfig) {
@@ -13,6 +14,7 @@ export class VillageSystem {
     this._fires = [];
     this._built = false;
     this.buildings = null;
+    this.fence = null;
 
     this._texMud = VillageTextures.mudBrick();
     this._texThatch = VillageTextures.thatch();
@@ -65,7 +67,7 @@ export class VillageSystem {
     this._buildTrainingGround(this.POS.training.x, this.POS.training.z);
     this._buildGrassEdges();
 
-    // medieval props (Stall_Bread at Food Market + fence ring + barrels/sacks)
+    // Medieval props: Stall_Bread, village perimeter fence, barrels, sacks
     try { await this._buildTownProps(); } catch (e) { console.warn('[VillageSystem] town props failed:', e); }
 
     this._addMerged(this._allMud, this._matMud, true);
@@ -228,13 +230,7 @@ export class VillageSystem {
     this._allWood.push({ geo: new THREE.BoxGeometry(7.6, 0.5, 0.5), pos: new THREE.Vector3(x, y + 6.1, z) });
     this._allWood.push({ geo: new THREE.BoxGeometry(6.6, 0.35, 0.35), pos: new THREE.Vector3(x, y + 5.4, z) });
     this._allWood.push({ geo: new THREE.BoxGeometry(3.0, 0.9, 0.15), pos: new THREE.Vector3(x, y + 6.9, z) });
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < 5; k++) {
-        const fx = x + side * (4.4 + k * 1.5);
-        this._allWood.push({ geo: new THREE.CylinderGeometry(0.09, 0.11, 1.3, 5), pos: new THREE.Vector3(fx, y + 0.65, z) });
-      }
-      this._allWood.push({ geo: new THREE.BoxGeometry(7.0, 0.14, 0.14), pos: new THREE.Vector3(x + side * 7.4, y + 1.0, z) });
-    }
+    // (short side fence removed: the perimeter fence replaces it)
     if (this.collisions) {
       this.collisions.addObstacle(x - 3.2, z, 0.5);
       this.collisions.addObstacle(x + 3.2, z, 0.5);
@@ -287,7 +283,7 @@ export class VillageSystem {
     }
   }
 
-  // ===== Town props: Stall_Bread, Wattle_Fence, Barrel, Sack_Pile =====
+  // ===== Town props: Stall_Bread, perimeter fence, Barrel, Sack_Pile =====
   async _buildTownProps() {
     // Stall_Bread at Food Market
     try {
@@ -309,53 +305,15 @@ export class VillageSystem {
       console.warn('[VillageSystem] stall_bread load failed:', err);
     }
 
-    // Wattle fence ring around the plaza edge (10 segments)
+    // Village perimeter fence (solid, with openings at the two gates)
     try {
-      const fenceGltf = await assetManager.load('/models/town/wattle_fence.glb');
-      const template = fenceGltf.scene;
-      template.updateMatrixWorld(true);
-
-      // Measure fence size so we can position around the circle
-      const box = new THREE.Box3().setFromObject(template);
-      const size = new THREE.Vector3(); box.getSize(size);
-      const fenceLength = Math.max(size.x, size.z);
-
-      const ringRadius = 13;
-      const count = Math.floor((2 * Math.PI * ringRadius) / fenceLength);
-
-      const meshes = [];
-      template.traverse((o) => { if (o.isMesh) meshes.push(o); });
-
-      for (const mesh of meshes) {
-        let g = this._dequantGeo(mesh.geometry);
-        g.applyMatrix4(mesh.matrixWorld);
-        const mat = mesh.material.clone();
-        mat.roughness = 0.95;
-        mat.metalness = 0.0;
-
-        const inst = new THREE.InstancedMesh(g, mat, count);
-        inst.castShadow = false;
-        inst.receiveShadow = true;
-        inst.frustumCulled = false;
-
-        const dummy = new THREE.Object3D();
-        for (let i = 0; i < count; i++) {
-          const a = (i / count) * Math.PI * 2;
-          const cx = Math.cos(a) * ringRadius;
-          const cz = Math.sin(a) * ringRadius;
-          const cy = this.terrain.heightAt(cx, cz);
-          dummy.position.set(cx, cy, cz);
-          dummy.rotation.set(0, -a + Math.PI / 2, 0); // tangent to circle
-          dummy.scale.setScalar(1.0);
-          dummy.updateMatrix();
-          inst.setMatrixAt(i, dummy.matrix);
-        }
-        inst.instanceMatrix.needsUpdate = true;
-        this.game.scene.add(inst);
-      }
-      console.log('[VillageSystem] wattle fence ring placed × ' + count + ' segments');
-    } catch (err) {
-      console.warn('[VillageSystem] wattle_fence load failed:', err);
+      this.fence = new FenceSystem(this.game, this.terrain, this.collisions, {
+        half: 88, gateHalf: 4.2, cullDistance: 30,
+      });
+      await this.fence.load();
+      this.game.addSystem(this.fence);
+    } catch (e) {
+      console.warn('[VillageSystem] fence failed:', e);
     }
 
     // Barrels near Blacksmith and Trader
@@ -402,7 +360,6 @@ export class VillageSystem {
   }
 
   update(_delta, elapsed) {
-    if (this.buildings) this.buildings.update();
     for (const f of this._fires) {
       const flicker = 1.0 + Math.sin(elapsed * 9.0) * 0.15 + Math.sin(elapsed * 17.0) * 0.08;
       f.light.intensity = (f.embers ? 1.4 : 1.0) * flicker;
