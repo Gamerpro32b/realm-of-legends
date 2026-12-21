@@ -32,6 +32,20 @@ const saveManager = new SaveManager();
 const playerData = new PlayerData({ gold: 500, level: 1 });
 window.__player = playerData;
 
+// Orientation lock — must be called from a user gesture (first tap).
+// Chrome may silently ignore if not supported — the rotate-hint in index.html covers the fallback.
+const tryLockLandscape = () => {
+  try {
+    if (screen.orientation && screen.orientation.lock) {
+      screen.orientation.lock('landscape').catch(() => {});
+    }
+  } catch (e) {}
+  window.removeEventListener('touchstart', tryLockLandscape);
+  window.removeEventListener('click', tryLockLandscape);
+};
+window.addEventListener('touchstart', tryLockLandscape, { once: true, passive: true });
+window.addEventListener('click', tryLockLandscape, { once: true });
+
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
 

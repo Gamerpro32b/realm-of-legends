@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Game — core loop, renderer, scene, and system registration.
- * Pixel ratio is set to 0.75 for a big FPS win on Android devices.
+ * Landscape orientation — pixel ratio 0.75 for FPS on Android.
  */
 export class Game {
   constructor(canvas) {
@@ -34,14 +34,14 @@ export class Game {
     this._running = false;
 
     window.addEventListener('resize', () => this.handleResize());
+    window.addEventListener('orientationchange', () => {
+      // Let the OS finish rotating, then resize
+      setTimeout(() => this.handleResize(), 150);
+    });
   }
 
   addSystem(system) {
-    if (system && typeof system.update === 'function') {
-      this.systems.push(system);
-    } else if (system) {
-      this.systems.push(system);
-    }
+    this.systems.push(system);
   }
 
   handleResize() {

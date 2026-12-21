@@ -1,8 +1,9 @@
 import { WEAPON_PAGES, getWeapon } from '../data/weapons.js';
 
 /**
- * ShopUI — fullscreen Blacksmith shop.
- * BUY / SELL only. Equipping is done in InventoryUI now.
+ * ShopUI — landscape fullscreen Blacksmith shop.
+ * 6 columns wide grid (fits all 6 weapons of a page in a single row in landscape).
+ * BUY / SELL only. Equip is only in InventoryUI.
  */
 export class ShopUI {
   constructor(game, playerData) {
@@ -31,13 +32,15 @@ export class ShopUI {
       fontFamily: 'Georgia, serif',
       overflow: 'hidden',
       userSelect: 'none',
+      flexDirection: 'column',
     });
 
     const header = document.createElement('div');
     Object.assign(header.style, {
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      padding: '10px 14px', borderBottom: '2px solid #70402B',
+      padding: '6px 14px', borderBottom: '2px solid #70402B',
       background: 'linear-gradient(180deg, #1f1a14 0%, #14110d 100%)',
+      flexShrink: '0',
     });
     const title = document.createElement('div');
     title.textContent = 'ALÁGBẸ̀DẸ — BLACKSMITH';
@@ -45,7 +48,7 @@ export class ShopUI {
 
     this.goldEl = document.createElement('div');
     Object.assign(this.goldEl.style, {
-      color: '#e9c76a', fontSize: '13px', padding: '4px 10px',
+      color: '#e9c76a', fontSize: '13px', padding: '3px 10px',
       border: '1px solid #70402B', borderRadius: '4px',
       background: 'rgba(0,0,0,0.35)', minWidth: '90px', textAlign: 'center',
     });
@@ -54,7 +57,7 @@ export class ShopUI {
     closeBtn.textContent = '✕';
     Object.assign(closeBtn.style, {
       background: '#1f1a14', color: '#e9c76a', border: '2px solid #B88A38',
-      borderRadius: '6px', width: '40px', height: '40px', fontSize: '18px',
+      borderRadius: '6px', width: '36px', height: '36px', fontSize: '16px',
       cursor: 'pointer', touchAction: 'manipulation',
     });
     closeBtn.addEventListener('click', () => this.close());
@@ -63,16 +66,20 @@ export class ShopUI {
     header.appendChild(this.goldEl);
     header.appendChild(closeBtn);
 
+    // Tabs
     const tabs = document.createElement('div');
-    Object.assign(tabs.style, { display: 'flex', gap: '6px', padding: '8px 14px', background: '#0e0b08' });
+    Object.assign(tabs.style, {
+      display: 'flex', gap: '6px', padding: '6px 14px',
+      background: '#0e0b08', flexShrink: '0',
+    });
     this.tabButtons = [];
     WEAPON_PAGES.forEach((p, i) => {
       const b = document.createElement('button');
       b.textContent = p.label.toUpperCase();
       Object.assign(b.style, {
-        flex: '1', padding: '8px 4px', background: '#171817', color: '#B88A38',
+        flex: '1', padding: '6px 4px', background: '#171817', color: '#B88A38',
         border: '2px solid #70402B', borderRadius: '4px',
-        fontFamily: 'Georgia, serif', fontSize: '13px', letterSpacing: '1px',
+        fontFamily: 'Georgia, serif', fontSize: '12px', letterSpacing: '1px',
         cursor: 'pointer', touchAction: 'manipulation',
       });
       b.addEventListener('click', () => {
@@ -84,9 +91,9 @@ export class ShopUI {
     const sellTab = document.createElement('button');
     sellTab.textContent = 'SELL';
     Object.assign(sellTab.style, {
-      flex: '1', padding: '8px 4px', background: '#171817', color: '#B88A38',
+      flex: '1', padding: '6px 4px', background: '#171817', color: '#B88A38',
       border: '2px solid #70402B', borderRadius: '4px',
-      fontFamily: 'Georgia, serif', fontSize: '13px', letterSpacing: '1px',
+      fontFamily: 'Georgia, serif', fontSize: '12px', letterSpacing: '1px',
       cursor: 'pointer', touchAction: 'manipulation',
     });
     sellTab.addEventListener('click', () => {
@@ -95,40 +102,50 @@ export class ShopUI {
     tabs.appendChild(sellTab);
     this.sellTabBtn = sellTab;
 
-    const content = document.createElement('div');
-    Object.assign(content.style, {
-      display: 'flex', flexDirection: 'column', gap: '6px', padding: '8px 14px 0 14px',
-    });
-
+    // Grid — 6 columns in landscape
     this.grid = document.createElement('div');
     Object.assign(this.grid.style, {
-      display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)',
-      gap: '8px', maxHeight: '48vh', overflowY: 'auto',
+      display: 'grid',
+      gridTemplateColumns: 'repeat(6, 1fr)',
+      gap: '8px',
+      padding: '8px 14px',
+      flex: '1',
+      overflowY: 'auto',
+      minHeight: '0',
+      alignContent: 'start',
     });
 
+    // Info panel
     this.info = document.createElement('div');
     Object.assign(this.info.style, {
-      padding: '10px 14px', background: '#171817',
-      border: '2px solid #70402B', borderRadius: '6px',
-      minHeight: '72px', fontSize: '13px', lineHeight: '1.45',
-      display: 'flex', gap: '12px', alignItems: 'center',
+      margin: '0 14px',
+      padding: '8px 14px',
+      background: '#171817',
+      border: '2px solid #70402B',
+      borderRadius: '6px',
+      minHeight: '54px',
+      fontSize: '12px',
+      lineHeight: '1.4',
+      display: 'flex',
+      gap: '10px',
+      alignItems: 'center',
+      flexShrink: '0',
     });
 
-    content.appendChild(this.grid);
-    content.appendChild(this.info);
-
+    // Action row
     const actionRow = document.createElement('div');
     Object.assign(actionRow.style, {
-      display: 'flex', gap: '8px', padding: '10px 14px 16px 14px',
+      display: 'flex', gap: '8px', padding: '6px 14px 10px 14px',
       justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap',
+      flexShrink: '0',
     });
 
     this.buyBtn = document.createElement('button');
     this.buyBtn.textContent = 'BUY';
     Object.assign(this.buyBtn.style, {
-      flex: '1', padding: '12px 8px', background: '#263D32', color: '#e9c76a',
+      flex: '1', padding: '10px 8px', background: '#263D32', color: '#e9c76a',
       border: '2px solid #B88A38', borderRadius: '6px',
-      fontFamily: 'Georgia, serif', fontSize: '15px', letterSpacing: '2px',
+      fontFamily: 'Georgia, serif', fontSize: '14px', letterSpacing: '2px',
       cursor: 'pointer', touchAction: 'manipulation',
     });
     this.buyBtn.addEventListener('click', () => {
@@ -137,8 +154,8 @@ export class ShopUI {
 
     const hint = document.createElement('div');
     Object.assign(hint.style, {
-      flexBasis: '100%', fontSize: '12px', color: '#e9c76a',
-      textAlign: 'center', minHeight: '20px',
+      flexBasis: '100%', fontSize: '11px', color: '#e9c76a',
+      textAlign: 'center', minHeight: '14px',
     });
     this.hintEl = hint;
 
@@ -147,7 +164,8 @@ export class ShopUI {
 
     this.root.appendChild(header);
     this.root.appendChild(tabs);
-    this.root.appendChild(content);
+    this.root.appendChild(this.grid);
+    this.root.appendChild(this.info);
     this.root.appendChild(actionRow);
 
     document.body.appendChild(this.root);
@@ -159,7 +177,7 @@ export class ShopUI {
     this.mode = 'buy';
     this.pageIndex = 0;
     this.selectedId = null;
-    this.root.style.display = 'block';
+    this.root.style.display = 'flex';
     this._refresh();
   }
 
@@ -195,7 +213,7 @@ export class ShopUI {
       const empty = document.createElement('div');
       empty.textContent = 'Nothing to sell yet.';
       Object.assign(empty.style, {
-        gridColumn: '1 / span 3', textAlign: 'center',
+        gridColumn: '1 / span 6', textAlign: 'center',
         padding: '30px 0', color: '#8a7a5a',
       });
       this.grid.appendChild(empty);
@@ -207,12 +225,12 @@ export class ShopUI {
       Object.assign(cell.style, {
         background: '#0e0b08',
         border: selected ? '3px solid #ffcc44' : '2px solid #3a2b1c',
-        borderRadius: '8px', padding: '10px 6px 8px 6px',
+        borderRadius: '8px', padding: '8px 4px 6px 4px',
         cursor: 'pointer', textAlign: 'center',
         boxShadow: selected ? '0 0 14px rgba(255,204,68,0.6)' : 'none',
-        position: 'relative', minHeight: '140px',
+        position: 'relative',
         display: 'flex', flexDirection: 'column', alignItems: 'center',
-        justifyContent: 'flex-start', gap: '4px',
+        justifyContent: 'flex-start', gap: '2px',
       });
 
       const img = document.createElement('img');
@@ -220,20 +238,21 @@ export class ShopUI {
       img.alt = weapon.name;
       img.onerror = () => { if (weapon.iconFallback) img.src = weapon.iconFallback; };
       Object.assign(img.style, {
-        width: 'clamp(90px, 26vw, 120px)', height: 'clamp(90px, 26vw, 120px)',
+        width: 'clamp(56px, 8vw, 92px)',
+        height: 'clamp(56px, 8vw, 92px)',
         objectFit: 'contain', display: 'block', margin: '0 auto 2px auto',
       });
 
       const name = document.createElement('div');
       name.textContent = weapon.name;
       Object.assign(name.style, {
-        fontSize: '12px', color: '#e9c76a', marginTop: '2px',
+        fontSize: '10px', color: '#e9c76a', marginTop: '2px',
         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%',
       });
 
       const meta = document.createElement('div');
       meta.textContent = `Lv ${weapon.requiredLevel}+ · ${weapon.buyPrice} G`;
-      Object.assign(meta.style, { fontSize: '10px', color: '#b89a6a' });
+      Object.assign(meta.style, { fontSize: '9px', color: '#b89a6a' });
 
       cell.appendChild(img); cell.appendChild(name); cell.appendChild(meta);
 
@@ -241,9 +260,9 @@ export class ShopUI {
         const badge = document.createElement('div');
         badge.textContent = '×' + count;
         Object.assign(badge.style, {
-          position: 'absolute', top: '6px', right: '8px', fontSize: '12px',
+          position: 'absolute', top: '4px', right: '6px', fontSize: '11px',
           color: '#f2e6c8', background: 'rgba(0,0,0,0.7)',
-          padding: '1px 6px', borderRadius: '3px',
+          padding: '1px 5px', borderRadius: '3px',
         });
         cell.appendChild(badge);
       }
@@ -266,16 +285,15 @@ export class ShopUI {
         img.alt = w.name;
         img.onerror = () => { if (w.iconFallback) img.src = w.iconFallback; };
         Object.assign(img.style, {
-          width: 'clamp(80px, 22vw, 110px)', height: 'clamp(80px, 22vw, 110px)',
-          objectFit: 'contain', flexShrink: '0',
+          width: '48px', height: '48px', objectFit: 'contain', flexShrink: '0',
         });
 
         const text = document.createElement('div');
         text.style.flex = '1';
         text.innerHTML =
-          `<div style="color:#e9c76a;font-size:16px;font-weight:bold;">${w.name}${extra}</div>` +
-          `<div style="margin-top:4px;font-size:13px;">Level ${w.requiredLevel}+ &nbsp;•&nbsp; Damage ${w.damageMin}–${w.damageMax} &nbsp;•&nbsp; ${w.buyPrice} G</div>` +
-          `<div style="color:#b89a6a;margin-top:3px;font-size:12px;">${w.description}</div>`;
+          `<div style="color:#e9c76a;font-size:13px;font-weight:bold;">${w.name}${extra}</div>` +
+          `<div style="margin-top:2px;font-size:11px;">Level ${w.requiredLevel}+ &nbsp;•&nbsp; Damage ${w.damageMin}–${w.damageMax} &nbsp;•&nbsp; ${w.buyPrice} G</div>` +
+          `<div style="color:#b89a6a;font-size:10px;">${w.description}</div>`;
 
         this.info.innerHTML = '';
         this.info.appendChild(img);
