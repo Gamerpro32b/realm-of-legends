@@ -21,11 +21,15 @@ import { VirtualJoystick } from './player/Joystick.js';
 import { assetManager } from './assets/AssetManager.js';
 import { LoadingScreen } from './ui/LoadingScreen.js';
 import { SaveManager } from './systems/SaveManager.js';
+import { PlayerData } from './systems/PlayerData.js';
+import { ShopUI } from './ui/ShopUI.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
 const loading = new LoadingScreen();
 const saveManager = new SaveManager();
+const playerData = new PlayerData({ gold: 500, level: 1 });
+window.__player = playerData;
 
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
@@ -117,6 +121,8 @@ const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisi
 });
 game.addSystem(playerSystem);
 
+const shopUI = new ShopUI(game, playerData);
+
 let villageSystem = null;
 
 const weatherBtn = document.createElement('button');
@@ -204,6 +210,12 @@ game.addSystem(joystick);
 
 const wireSystem = {
   update() {
+    // Freeze player input while a shop overlay is open
+    if (shopUI.open) {
+      playerSystem.input.x = 0;
+      playerSystem.input.y = 0;
+      return;
+    }
     playerSystem.input.x = joystick.x;
     playerSystem.input.y = joystick.y;
     cameraSystem.setTarget(
@@ -280,6 +292,10 @@ const debugSystem = {
         zoneId: zoneSystem.zoneId,
         weather: weatherSystem.state,
         hour: timeSystem.getHour(),
+        gold: playerData.gold,
+        level: playerData.level,
+        inventory: playerData.inventory.slice(),
+        equippedId: playerData.equippedId,
       });
     }
 
@@ -302,7 +318,8 @@ const debugSystem = {
       `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)}, snow ${weatherSystem.snowAmount.toFixed(2)})\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
-      `camYaw: ${cameraSystem.yaw.toFixed(2)}\n` +
+      `gold: ${playerData.gold}  level: ${playerData.level}\n` +
+      `inv: ${playerData.inventory.length} items\n` +
       `obstacles: ${collisionsSystem.obstacles.length}\n` +
       `<span style="color:#0ff">cached: ${cachedCount}</span>`;
   },
@@ -331,7 +348,7 @@ window.__terrain = terrainSystem;
       await villageSystem.load();
       game.addSystem(villageSystem);
 
-      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem);
+      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI);
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }
@@ -346,18 +363,29 @@ window.__terrain = terrainSystem;
     if (bootDiv) bootDiv.style.display = 'none';
 
     const data = await saveManager.load();
-    if (data && data.zoneId === 'starting_village' &&
-        typeof data.playerX === 'number' &&
-        Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
-      console.log('[SaveManager] Restoring save:', data);
-      playerSystem.position.x = data.playerX;
-      playerSystem.position.z = data.playerZ;
-      playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
-      if (data.weather) {
-        weatherSystem.setWeather(data.weather);
-        weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1);
+    if (data) {
+      if (data.zoneId === 'starting_village' &&
+          typeof data.playerX === 'number' &&
+          Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
+        console.log('[SaveManager] Restoring save:', data);
+        playerSystem.position.x = data.playerX;
+        playerSystem.position.z = data.playerZ;
+        playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
+        if (data.weather) {
+          weatherSystem.setWeather(data.weather);
+          weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1);
+        }
+        if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
       }
-      if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
+      // Restore gold/level/inventory if present
+      if (typeof data.gold === 'number' || Array.isArray(data.inventory) || typeof data.level === 'number') {
+        playerData.fromJSON({
+          gold: data.gold,
+          level: data.level,
+          inventory: data.inventory,
+          equippedId: data.equippedId,
+        });
+      }
     }
   }
 })();
