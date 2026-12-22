@@ -2,10 +2,6 @@ import { emptyEquipment, slotForCategory } from '../data/equipmentSlots.js';
 import { getWeapon } from '../data/weapons.js';
 import { getAnyItem } from '../data/traderItems.js';
 
-/**
- * PlayerData — gold, level, XP, health, hunger, stamina, skill points, inventory, equipment, stats.
- * Persists through SaveManager. Duplicates allowed in inventory.
- */
 export class PlayerData {
   constructor(options = {}) {
     this.gold = options.gold ?? 500;
@@ -20,6 +16,8 @@ export class PlayerData {
     this.skillPoints = options.skillPoints ?? 0;
     this.inventory = [];
     this.equipment = emptyEquipment();
+    this.buffs = [];       // [{ type, value, remainingSec }]
+    this.poisoned = false;
 
     this._listeners = new Set();
   }
@@ -33,11 +31,9 @@ export class PlayerData {
     }
   }
 
-  get xpNext() {
-    return this.level * 100;
-  }
+  get xpNext() { return this.level * 100; }
 
-  // === BUY / SELL (weapons) ===
+  // === BUY / SELL ===
   buyWeapon(weapon) {
     if (!weapon) return { ok: false, reason: 'Unknown item.' };
     if (this.level < weapon.requiredLevel) return { ok: false, reason: `Requires level ${weapon.requiredLevel}+.` };
@@ -51,9 +47,7 @@ export class PlayerData {
   sellWeapon(weapon) {
     if (!weapon) return { ok: false, reason: 'Unknown item.' };
     for (const slot of Object.keys(this.equipment)) {
-      if (this.equipment[slot] === weapon.id) {
-        return { ok: false, reason: 'Unequip first before selling.' };
-      }
+      if (this.equipment[slot] === weapon.id) return { ok: false, reason: 'Unequip first before selling.' };
     }
     const idx = this.inventory.indexOf(weapon.id);
     if (idx === -1) return { ok: false, reason: 'You do not own this weapon.' };
@@ -63,7 +57,6 @@ export class PlayerData {
     return { ok: true };
   }
 
-  // === BUY / SELL (generic) ===
   buyItem(item, qty = 1) {
     if (!item) return { ok: false, reason: 'Unknown item.' };
     const n = Math.max(1, Math.floor(qty));
@@ -104,6 +97,7 @@ export class PlayerData {
 
     const beforeHealth = this.health;
     const beforeHunger = this.hunger;
+    const beforeStamina = this.stamina;
 
     if (typeof item.hunger === 'number' && item.hunger > 0) {
       this.hunger = Math.min(this.maxHunger, this.hunger + item.hunger);
@@ -111,12 +105,45 @@ export class PlayerData {
     if (typeof item.health === 'number' && item.health > 0) {
       this.health = Math.min(this.maxHealth, this.health + item.health);
     }
+    if (typeof item.stamina === 'number' && item.stamina > 0) {
+      this.stamina = Math.min(this.maxStamina, this.stamina + item.stamina);
+    }
+    if (item.cures === 'poison') this.poisoned = false;
+    if (item.buff) {
+      const existing = this.buffs.find(b => b.type === item.buff.type);
+      if (existing) {
+        existing.value = Math.max(existing.value, item.buff.value);
+        existing.remainingSec = Math.max(existing.remainingSec, item.buff.durationSec);
+      } else {
+        this.buffs.push({ type: item.buff.type, value: item.buff.value, remainingSec: item.buff.durationSec });
+      }
+    }
 
     const gainedH = this.health - beforeHealth;
     const gainedHun = this.hunger - beforeHunger;
+    const gainedSt = this.stamina - beforeStamina;
 
     this._emit();
-    return { ok: true, gainedHealth: gainedH, gainedHunger: gainedHun };
+    return { ok: true, gainedHealth: gainedH, gainedHunger: gainedHun, gainedStamina: gainedSt };
+  }
+
+  /** Called every frame from main loop. */
+  tickBuffs(delta) {
+    if (!this.buffs.length) return;
+    let changed = false;
+    for (let i = this.buffs.length - 1; i >= 0; i--) {
+      this.buffs[i].remainingSec -= delta;
+      if (this.buffs[i].remainingSec <= 0) {
+        this.buffs.splice(i, 1);
+        changed = true;
+      }
+    }
+    if (changed) this._emit();
+  }
+
+  buffValue(type) {
+    const b = this.buffs.find(x => x.type === type);
+    return b ? b.value : 0;
   }
 
   // === EQUIP / UNEQUIP ===
@@ -130,10 +157,7 @@ export class PlayerData {
     if (!slot) return { ok: false, reason: 'This item cannot be equipped.' };
 
     this.inventory.splice(this.inventory.indexOf(weaponId), 1);
-
-    if (this.equipment[slot]) {
-      this.inventory.push(this.equipment[slot]);
-    }
+    if (this.equipment[slot]) this.inventory.push(this.equipment[slot]);
     this.equipment[slot] = weaponId;
 
     this._emit();
@@ -157,7 +181,6 @@ export class PlayerData {
     return { ok: true };
   }
 
-  // === COUNTS ===
   countInInventory(id) {
     let n = 0;
     for (const it of this.inventory) if (it === id) n++;
@@ -175,7 +198,6 @@ export class PlayerData {
     return null;
   }
 
-  /** Computed stats — base + equipped bonuses. */
   get stats() {
     let attackMin = 1;
     let attackMax = 3;
@@ -188,6 +210,15 @@ export class PlayerData {
       attackMax += mh.damageMax;
       attackSpeed = mh.attackSpeed || attackSpeed;
     }
+
+    const atkBuff = this.buffValue('attack');
+    const strBuff = this.buffValue('strength');
+    const defBuff = this.buffValue('defence');
+
+    attackMin += atkBuff + strBuff;
+    attackMax += atkBuff + strBuff;
+    defence += defBuff;
+
     return {
       attackMin, attackMax, attackSpeed, defence,
       xp: this.xp, xpNext: this.xpNext,
@@ -213,6 +244,8 @@ export class PlayerData {
       skillPoints: this.skillPoints,
       inventory: this.inventory.slice(),
       equipment: { ...this.equipment },
+      buffs: this.buffs.map(b => ({ ...b })),
+      poisoned: this.poisoned,
     };
   }
 
@@ -229,6 +262,8 @@ export class PlayerData {
     if (typeof data.maxStamina === 'number') this.maxStamina = data.maxStamina;
     if (typeof data.skillPoints === 'number') this.skillPoints = data.skillPoints;
     if (Array.isArray(data.inventory)) this.inventory = data.inventory.slice();
+    if (Array.isArray(data.buffs)) this.buffs = data.buffs.map(b => ({ ...b }));
+    if (typeof data.poisoned === 'boolean') this.poisoned = data.poisoned;
     if (data.equipment && typeof data.equipment === 'object') {
       this.equipment = { ...emptyEquipment(), ...data.equipment };
     } else if (typeof data.equippedId === 'string' && data.equippedId) {
