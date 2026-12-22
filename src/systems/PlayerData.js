@@ -2,6 +2,14 @@ import { emptyEquipment, slotForCategory } from '../data/equipmentSlots.js';
 import { getWeapon } from '../data/weapons.js';
 import { getAnyItem } from '../data/traderItems.js';
 
+/**
+ * Progression curve:
+ *   xpNext(level) = floor(100 * level^1.5)
+ *   L1->2: 100, L2->3: 282, L3->4: 519, L4->5: 800, L5->6: 1118...
+ * Level-up gains:
+ *   maxHealth +10, attackMin +0.5, attackMax +1.0 (stored as float, rounded on display)
+ *   skillPoints: +1 per level (every level from 2 onward).
+ */
 export class PlayerData {
   constructor(options = {}) {
     this.gold = options.gold ?? 500;
@@ -14,11 +22,13 @@ export class PlayerData {
     this.stamina = options.stamina ?? 100;
     this.maxStamina = options.maxStamina ?? 100;
     this.skillPoints = options.skillPoints ?? 0;
+    this.skillsSpent = options.skillsSpent ?? 0;
+    this.skillLevels = options.skillLevels ?? {};  // { vitality: 0, strength: 0, endurance: 0 }
     this.inventory = [];
     this.equipment = emptyEquipment();
     this.buffs = [];
     this.poisoned = false;
-    this.quests = {};       // { questId: 'available' | 'active' | 'completed' | 'turned_in' }
+    this.quests = {};
     this.reputation = 0;
 
     this._listeners = new Set();
@@ -33,20 +43,58 @@ export class PlayerData {
     }
   }
 
-  get xpNext() { return this.level * 100; }
+  get xpNext() {
+    return Math.floor(100 * Math.pow(this.level, 1.5));
+  }
 
   // === XP / LEVEL ===
   addXP(amount) {
-    if (!amount || amount <= 0) return;
+    if (!amount || amount <= 0) return { leveledUp: false };
     this.xp += amount;
+    let leveled = false;
     while (this.xp >= this.xpNext) {
       this.xp -= this.xpNext;
-      this.level += 1;
-      this.skillPoints += 1;
-      this.health = this.maxHealth;
-      this.stamina = this.maxStamina;
+      this._applyLevelUp();
+      leveled = true;
     }
     this._emit();
+    return { leveledUp: leveled };
+  }
+
+  _applyLevelUp() {
+    this.level += 1;
+    this.skillPoints += 1;
+    // Stat growth: +10 maxHP, +0.5 attackMin, +1.0 attackMax
+    this.maxHealth += 10;
+    this.health = this.maxHealth;
+    this.stamina = this.maxStamina;
+  }
+
+  // === SKILLS (simple foundation) ===
+  static SKILLS = {
+    vitality:  { name: 'Vitality',  desc: '+8 max health per point.',  perPoint: { maxHealth: 8 } },
+    strength:  { name: 'Strength',  desc: '+1 attack damage per point.', perPoint: { attackMin: 1, attackMax: 1 } },
+    endurance: { name: 'Endurance', desc: '+6 stamina per point.',     perPoint: { maxStamina: 6 } },
+  };
+
+  spendSkillPoint(skillKey) {
+    const def = PlayerData.SKILLS[skillKey];
+    if (!def) return { ok: false, reason: 'Unknown skill.' };
+    if (this.skillPoints <= 0) return { ok: false, reason: 'No skill points available.' };
+
+    const cur = this.skillLevels[skillKey] || 0;
+    const maxPerSkill = 10;
+    if (cur >= maxPerSkill) return { ok: false, reason: 'Skill already at maximum.' };
+
+    this.skillPoints -= 1;
+    this.skillsSpent += 1;
+    this.skillLevels[skillKey] = cur + 1;
+
+    if (def.perPoint.maxHealth) { this.maxHealth += def.perPoint.maxHealth; this.health = Math.min(this.health, this.maxHealth); }
+    if (def.perPoint.maxStamina) this.maxStamina += def.perPoint.maxStamina;
+
+    this._emit();
+    return { ok: true, skill: skillKey, level: cur + 1 };
   }
 
   // === BUY / SELL ===
@@ -162,9 +210,7 @@ export class PlayerData {
   }
 
   // === QUESTS ===
-  questStatus(questId) {
-    return this.quests[questId] || 'available';
-  }
+  questStatus(questId) { return this.quests[questId] || 'available'; }
 
   acceptQuest(quest) {
     if (!quest) return { ok: false, reason: 'Unknown quest.' };
@@ -179,16 +225,11 @@ export class PlayerData {
     if (!quest) return { ok: false, reason: 'Unknown quest.' };
     const st = this.questStatus(quest.id);
     if (st !== 'active') return { ok: false, reason: 'Quest is not active.' };
-
-    // Check objectives
     for (const obj of quest.objectives || []) {
-      if (obj.type === 'have_item') {
-        if (this.countInInventory(obj.itemId) < obj.count) {
-          return { ok: false, reason: `Need ${obj.count}× ${obj.label}` };
-        }
+      if (obj.type === 'have_item' && this.countInInventory(obj.itemId) < obj.count) {
+        return { ok: false, reason: `Need ${obj.count}× ${obj.label}` };
       }
     }
-    // Consume required items
     for (const obj of quest.objectives || []) {
       if (obj.type === 'have_item') {
         for (let i = 0; i < obj.count; i++) {
@@ -197,14 +238,11 @@ export class PlayerData {
         }
       }
     }
-
     this.quests[quest.id] = 'turned_in';
-
     const rewards = quest.rewards || {};
     if (rewards.gold) this.gold += rewards.gold;
     if (rewards.xp) this.addXP(rewards.xp);
     if (rewards.reputation) this.reputation += rewards.reputation;
-
     this._emit();
     return { ok: true, rewards };
   }
@@ -215,14 +253,11 @@ export class PlayerData {
     if (!item) return { ok: false, reason: 'Unknown item.' };
     if (!this.inventory.includes(weaponId)) return { ok: false, reason: 'You do not own this weapon.' };
     if (this.level < item.requiredLevel) return { ok: false, reason: `Requires level ${item.requiredLevel}+.` };
-
     const slot = slotForCategory(item.category);
     if (!slot) return { ok: false, reason: 'This item cannot be equipped.' };
-
     this.inventory.splice(this.inventory.indexOf(weaponId), 1);
     if (this.equipment[slot]) this.inventory.push(this.equipment[slot]);
     this.equipment[slot] = weaponId;
-
     this._emit();
     return { ok: true, slot };
   }
@@ -267,6 +302,17 @@ export class PlayerData {
     let attackSpeed = 1.0;
     let defence = 0;
 
+    // Level bonus: +0.5 attackMin, +1.0 attackMax per level above 1
+    const lvlUp = Math.max(0, this.level - 1);
+    attackMin += lvlUp * 0.5;
+    attackMax += lvlUp * 1.0;
+
+    // Skill: strength adds +1 per point to both min and max
+    const strPoints = this.skillLevels.strength || 0;
+    attackMin += strPoints;
+    attackMax += strPoints;
+
+    // Weapon bonus
     const mh = this.equipment.mainHand ? getWeapon(this.equipment.mainHand) : null;
     if (mh) {
       attackMin += mh.damageMin;
@@ -274,10 +320,10 @@ export class PlayerData {
       attackSpeed = mh.attackSpeed || attackSpeed;
     }
 
+    // Buffs
     const atkBuff = this.buffValue('attack');
     const strBuff = this.buffValue('strength');
     const defBuff = this.buffValue('defence');
-
     attackMin += atkBuff + strBuff;
     attackMax += atkBuff + strBuff;
     defence += defBuff;
@@ -305,6 +351,8 @@ export class PlayerData {
       stamina: this.stamina,
       maxStamina: this.maxStamina,
       skillPoints: this.skillPoints,
+      skillsSpent: this.skillsSpent,
+      skillLevels: { ...this.skillLevels },
       inventory: this.inventory.slice(),
       equipment: { ...this.equipment },
       buffs: this.buffs.map(b => ({ ...b })),
@@ -326,6 +374,8 @@ export class PlayerData {
     if (typeof data.stamina === 'number') this.stamina = data.stamina;
     if (typeof data.maxStamina === 'number') this.maxStamina = data.maxStamina;
     if (typeof data.skillPoints === 'number') this.skillPoints = data.skillPoints;
+    if (typeof data.skillsSpent === 'number') this.skillsSpent = data.skillsSpent;
+    if (data.skillLevels && typeof data.skillLevels === 'object') this.skillLevels = { ...data.skillLevels };
     if (Array.isArray(data.inventory)) this.inventory = data.inventory.slice();
     if (Array.isArray(data.buffs)) this.buffs = data.buffs.map(b => ({ ...b }));
     if (typeof data.poisoned === 'boolean') this.poisoned = data.poisoned;
