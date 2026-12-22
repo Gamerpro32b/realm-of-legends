@@ -25,6 +25,7 @@ import { PlayerData } from './systems/PlayerData.js';
 import { ShopUI } from './ui/ShopUI.js';
 import { TraderUI } from './ui/TraderUI.js';
 import { FoodMarketUI } from './ui/FoodMarketUI.js';
+import { AlchemistUI } from './ui/AlchemistUI.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -49,10 +50,7 @@ window.addEventListener('click', tryLockLandscape, { once: true });
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
 
-const timeSystem = new TimeSystem({
-  secondsPerMinute: 0.35,
-  startHour: 8,
-});
+const timeSystem = new TimeSystem({ secondsPerMinute: 0.35, startHour: 8 });
 game.addSystem(timeSystem);
 
 const skySystem = new SkySystem(game, timeSystem);
@@ -61,88 +59,60 @@ game.addSystem(skySystem);
 const lightingSystem = new LightingSystem(game, skySystem);
 game.addSystem(lightingSystem);
 
-const terrainSystem = new TerrainSystem(game, {
-  size: 200,
-  segments: 128,
-  maxHeight: 12,
-});
+const terrainSystem = new TerrainSystem(game, { size: 200, segments: 128, maxHeight: 12 });
 game.addSystem(terrainSystem);
 
 const collisionsSystem = new CollisionsSystem();
 
 const treeSystem = new TreeSystem(game, terrainSystem, {
-  count: 40,
-  areaSize: 180,
-  minSpacing: 8,
-  collisionRadius: 1.0,
-  collisions: collisionsSystem,
-  lod0Dist: 20,
-  lod1Dist: 40,
+  count: 40, areaSize: 180, minSpacing: 8, collisionRadius: 1.0,
+  collisions: collisionsSystem, lod0Dist: 20, lod1Dist: 40,
 });
 game.addSystem(treeSystem);
 treeSystem.load();
 
 const rockSystem = new RockSystem(game, terrainSystem, {
-  count: 60,
-  areaSize: 180,
-  minSpacing: 4,
-  collisionRadius: 0.8,
-  collisions: collisionsSystem,
-  cullDistance: 20,
+  count: 60, areaSize: 180, minSpacing: 4, collisionRadius: 0.8,
+  collisions: collisionsSystem, cullDistance: 20,
 });
 game.addSystem(rockSystem);
 rockSystem.load();
 
 const grassSystem = new GrassSystem(game, terrainSystem, {
-  count: 200,
-  areaSize: 180,
-  minSpacing: 0.8,
-  minHeight: 0.35,
-  cullDistance: 15,
+  count: 200, areaSize: 180, minSpacing: 0.8, minHeight: 0.35, cullDistance: 15,
 });
 game.addSystem(grassSystem);
 grassSystem.load();
 
 const birdSystem = new BirdSystem(game, {
-  count: 15,
-  minRadius: 25,
-  maxRadius: 80,
-  minHeight: 15,
-  maxHeight: 40,
-  speed: 6,
+  count: 15, minRadius: 25, maxRadius: 80, minHeight: 15, maxHeight: 40, speed: 6,
 });
 game.addSystem(birdSystem);
 birdSystem.load();
 
-const weatherSystem = new WeatherSystem(game, {
-  initialState: 'clear',
-  blendSpeed: 0.6,
-});
+const weatherSystem = new WeatherSystem(game, { initialState: 'clear', blendSpeed: 0.6 });
 game.addSystem(weatherSystem);
 
-const ambientParticles = new AmbientParticles(game, {
-  count: 120,
-  areaSize: 32,
-  height: 8,
-});
+const ambientParticles = new AmbientParticles(game, { count: 120, areaSize: 32, height: 8 });
 game.addSystem(ambientParticles);
 
 const zoneSystem = new ZoneSystem(game);
 game.addSystem(zoneSystem);
 
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
-  modelPath: '/models/player_lite.glb',
-  playerRadius: 0.5,
+  modelPath: '/models/player_lite.glb', playerRadius: 0.5,
 });
 game.addSystem(playerSystem);
 
 const shopUI = new ShopUI(game, playerData);
 const traderUI = new TraderUI(game, playerData);
 const foodMarketUI = new FoodMarketUI(game, playerData);
+const alchemistUI = new AlchemistUI(game, playerData);
 const inventoryUI = new InventoryUI(game, playerData);
 window.__shopUI = shopUI;
 window.__traderUI = traderUI;
 window.__foodMarketUI = foodMarketUI;
+window.__alchemistUI = alchemistUI;
 window.__inventoryUI = inventoryUI;
 
 let villageSystem = null;
@@ -151,17 +121,9 @@ const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle';
 weatherBtn.textContent = 'Weather: Clear';
 Object.assign(weatherBtn.style, {
-  position: 'fixed',
-  top: '52px',
-  right: '10px',
-  padding: '8px 12px',
-  background: 'rgba(0,0,0,0.7)',
-  color: '#fff',
-  border: '1px solid #fff',
-  borderRadius: '6px',
-  fontFamily: 'monospace',
-  fontSize: '12px',
-  zIndex: '1000',
+  position: 'fixed', top: '52px', right: '10px', padding: '8px 12px',
+  background: 'rgba(0,0,0,0.7)', color: '#fff', border: '1px solid #fff',
+  borderRadius: '6px', fontFamily: 'monospace', fontSize: '12px', zIndex: '1000',
 });
 const fullWeatherOrder = ['clear', 'rain', 'snow', 'fog'];
 
@@ -185,52 +147,32 @@ const bagBtn = document.createElement('button');
 bagBtn.id = 'bag-button';
 bagBtn.innerHTML = '🎒';
 Object.assign(bagBtn.style, {
-  position: 'fixed',
-  top: '170px',
-  left: '10px',
-  width: '52px',
-  height: '52px',
-  borderRadius: '50%',
-  background: 'radial-gradient(circle at 30% 30%, #8a6a3a, #3a2b1c)',
-  border: '3px solid #ffe4b5',
-  color: '#fff',
-  fontSize: '24px',
-  lineHeight: '44px',
-  textAlign: 'center',
-  cursor: 'pointer',
-  zIndex: '1050',
-  boxShadow: '0 0 10px rgba(0,0,0,0.6)',
-  touchAction: 'manipulation',
+  position: 'fixed', top: '170px', left: '10px', width: '52px', height: '52px',
+  borderRadius: '50%', background: 'radial-gradient(circle at 30% 30%, #8a6a3a, #3a2b1c)',
+  border: '3px solid #ffe4b5', color: '#fff', fontSize: '24px', lineHeight: '44px',
+  textAlign: 'center', cursor: 'pointer', zIndex: '1050',
+  boxShadow: '0 0 10px rgba(0,0,0,0.6)', touchAction: 'manipulation',
 });
 bagBtn.addEventListener('click', () => {
-  if (shopUI.open || traderUI.open || foodMarketUI.open) return;
+  if (shopUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open) return;
   inventoryUI.toggle();
 });
 document.body.appendChild(bagBtn);
 
 const chunkManager = new ChunkManager(game, {
-  terrain: terrainSystem,
-  trees: treeSystem,
-  rocks: rockSystem,
-  grass: grassSystem,
-  collisions: collisionsSystem,
-  zones: zoneSystem,
-}, {
-  triggerMargin: 4,
-});
+  terrain: terrainSystem, trees: treeSystem, rocks: rockSystem, grass: grassSystem,
+  collisions: collisionsSystem, zones: zoneSystem,
+}, { triggerMargin: 4 });
 
 chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   if (inventoryUI.open) inventoryUI.close();
   if (shopUI.open) shopUI.close();
   if (traderUI.open) traderUI.close();
   if (foodMarketUI.open) foodMarketUI.close();
+  if (alchemistUI.open) alchemistUI.close();
 
-  loading.show(
-    `Entering ${nextZone.name}`,
-    nextZone.climate.toUpperCase() + ' climate'
-  );
-  playerSystem.input.x = 0;
-  playerSystem.input.y = 0;
+  loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
+  playerSystem.input.x = 0; playerSystem.input.y = 0;
   loading.animateProgress(1600, () => {
     const tx = nextZone.x + (Math.random() - 0.5) * 20;
     const tz = nextZone.z + (Math.random() - 0.5) * 20;
@@ -251,10 +193,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
       weatherSystem.setWeather(fallback);
       weatherBtn.textContent = 'Weather: ' + fallback.charAt(0).toUpperCase() + fallback.slice(1);
     }
-    setTimeout(() => {
-      loading.hide();
-      chunkManager.finishLoading();
-    }, 150);
+    setTimeout(() => { loading.hide(); chunkManager.finishLoading(); }, 150);
   });
 };
 game.addSystem(chunkManager);
@@ -263,21 +202,18 @@ const joystick = new VirtualJoystick();
 game.addSystem(joystick);
 
 const wireSystem = {
-  update() {
-    if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open) {
+  update(delta) {
+    playerData.tickBuffs(delta);
+    if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open) {
       playerSystem.input.x = 0;
       playerSystem.input.y = 0;
       return;
     }
     playerSystem.input.x = joystick.x;
     playerSystem.input.y = joystick.y;
-    cameraSystem.setTarget(
-      new THREE.Vector3(
-        playerSystem.position.x,
-        playerSystem.position.y + 1.6,
-        playerSystem.position.z
-      )
-    );
+    cameraSystem.setTarget(new THREE.Vector3(
+      playerSystem.position.x, playerSystem.position.y + 1.6, playerSystem.position.z
+    ));
   },
 };
 game.addSystem(wireSystem);
@@ -285,34 +221,14 @@ game.addSystem(wireSystem);
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
 Object.assign(debugDiv.style, {
-  position: 'fixed',
-  top: '10px',
-  left: '10px',
-  padding: '8px',
-  background: 'rgba(0,0,0,0.75)',
-  color: '#0f0',
-  fontFamily: 'monospace',
-  fontSize: '11px',
-  zIndex: '999',
-  pointerEvents: 'none',
-  whiteSpace: 'pre',
-  borderRadius: '4px',
+  position: 'fixed', top: '10px', left: '10px', padding: '8px',
+  background: 'rgba(0,0,0,0.75)', color: '#0f0', fontFamily: 'monospace',
+  fontSize: '11px', zIndex: '999', pointerEvents: 'none', whiteSpace: 'pre', borderRadius: '4px',
 });
 document.body.appendChild(debugDiv);
 
-const fpsData = {
-  frames: 0,
-  lastTime: performance.now(),
-  fps: 0,
-  avgFps: 0,
-  minFps: 999,
-  history: [],
-};
-
-let cachedCount = -1;
-let cacheCheckTimer = 0;
-let domUpdateTimer = 0;
-let autosaveTimer = 0;
+const fpsData = { frames: 0, lastTime: performance.now(), fps: 0, avgFps: 0, minFps: 999, history: [] };
+let cachedCount = -1, cacheCheckTimer = 0, domUpdateTimer = 0, autosaveTimer = 0;
 
 const debugSystem = {
   update(delta) {
@@ -340,13 +256,8 @@ const debugSystem = {
       autosaveTimer = 0;
       const pd = playerData.toJSON();
       saveManager.save({
-        playerX: playerSystem.position.x,
-        playerY: playerSystem.position.y,
-        playerZ: playerSystem.position.z,
-        zoneId: zoneSystem.zoneId,
-        weather: weatherSystem.state,
-        hour: timeSystem.getHour(),
-        ...pd,
+        playerX: playerSystem.position.x, playerY: playerSystem.position.y, playerZ: playerSystem.position.z,
+        zoneId: zoneSystem.zoneId, weather: weatherSystem.state, hour: timeSystem.getHour(), ...pd,
       });
     }
 
@@ -366,10 +277,10 @@ const debugSystem = {
       `time: ${timeStr}\n` +
       `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
       `zone: ${zoneSystem.zoneId}\n` +
-      `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)}, snow ${weatherSystem.snowAmount.toFixed(2)})\n` +
-      `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
+      `weather: ${weatherSystem.state}\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
-      `gold: ${playerData.gold}  level: ${playerData.level}  hp: ${playerData.health}/${playerData.maxHealth}  hunger: ${playerData.hunger}/${playerData.maxHunger}\n` +
+      `gold: ${playerData.gold}  level: ${playerData.level}  hp: ${playerData.health}/${playerData.maxHealth}  hunger: ${playerData.hunger}/${playerData.maxHunger}  sta: ${playerData.stamina}/${playerData.maxStamina}\n` +
+      `buffs: ${playerData.buffs.map(b => b.type + '+' + b.value + '(' + Math.ceil(b.remainingSec) + 's)').join(' ') || 'none'}\n` +
       `inv: ${playerData.inventory.length} items\n` +
       `obstacles: ${collisionsSystem.obstacles.length}\n` +
       `<span style="color:#0ff">cached: ${cachedCount}</span>`;
@@ -399,7 +310,7 @@ window.__terrain = terrainSystem;
       await villageSystem.load();
       game.addSystem(villageSystem);
 
-      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI, foodMarketUI);
+      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI, foodMarketUI, alchemistUI);
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }
@@ -418,7 +329,6 @@ window.__terrain = terrainSystem;
       if (data.zoneId === 'starting_village' &&
           typeof data.playerX === 'number' &&
           Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
-        console.log('[SaveManager] Restoring save:', data);
         playerSystem.position.x = data.playerX;
         playerSystem.position.z = data.playerZ;
         playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
