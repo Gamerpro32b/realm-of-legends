@@ -8,12 +8,10 @@ export class CombatSystem {
     this.dummies = dummies;
 
     this._cooldown = 0;
-    this._swingTime = 0;
-    this._swingDuration = 0.25;
     this._hintText = '';
     this._hintTimer = 0;
 
-    this.attackRange = 2.2;
+    this.attackRange = 2.4;
     this.staminaPerAttack = 5;
 
     this._buildButton();
@@ -63,6 +61,16 @@ export class CombatSystem {
 
     const st = this.data.stats;
     const cat = this._weaponCategory();
+
+    // Pick animation clip based on weapon category
+    let animName = 'Sword slash 1';
+    if (cat === 'axe')    animName = 'Sword slash 3';
+    if (cat === 'hammer') animName = 'Sword combo';
+
+    // Trigger the real skeletal animation
+    this.player.playOneShot(animName, 0.75);
+
+    // Damage
     const dmg = Math.round(st.attackMin + Math.random() * (st.attackMax - st.attackMin));
 
     this.data.stamina = Math.max(0, this.data.stamina - this.staminaPerAttack);
@@ -71,12 +79,15 @@ export class CombatSystem {
 
     const weaponSpeedMod = cat === 'hammer' ? 0.8 : cat === 'axe' ? 0.9 : 1.0;
     const speedFactor = (st.attackSpeed || 1.0) * weaponSpeedMod;
-    this._swingDuration = cat === 'hammer' ? 0.35 : cat === 'axe' ? 0.30 : 0.22;
-    this._cooldown = (0.6 / speedFactor) * (cat === 'hammer' ? 1.2 : cat === 'axe' ? 1.1 : 1.0);
-    this._swingTime = this._swingDuration;
+    this._cooldown = (0.75 / speedFactor) * (cat === 'hammer' ? 1.2 : cat === 'axe' ? 1.1 : 1.0);
 
     const range = cat === 'sword' ? 2.4 : cat === 'axe' ? 2.2 : 2.1;
 
+    // Hit detection (delayed slightly so the swing connects mid-animation)
+    this._pendingHit = { delay: 0.22, dmg, range };
+  }
+
+  _resolveHit(dmg, range) {
     let hit = 0;
     const px = this.player.position.x;
     const pz = this.player.position.z;
@@ -93,7 +104,7 @@ export class CombatSystem {
       if (dot < -0.2) continue;
 
       d.takeDamage(dmg);
-      this._showDamageNumber(d.position, dmg);
+      this._showDamageNumber(dmg);
       hit++;
     }
 
@@ -104,7 +115,7 @@ export class CombatSystem {
     }
   }
 
-  _showDamageNumber(pos, dmg) {
+  _showDamageNumber(dmg) {
     const el = document.createElement('div');
     el.textContent = '-' + dmg;
     Object.assign(el.style, {
@@ -160,31 +171,18 @@ export class CombatSystem {
 
   update(delta) {
     if (this._cooldown > 0) this._cooldown -= delta;
-    if (this._swingTime > 0) this._swingTime -= delta;
     if (this._hintTimer > 0) {
       this._hintTimer -= delta;
       if (this._hintTimer <= 0 && this.hintEl) this.hintEl.style.opacity = '0';
     }
 
-    const arm = this.player.rightHand ? this.player.rightHand.parent : null;
-    if (arm) {
-      const cat = this._weaponCategory();
-      if (this._swingTime > 0) {
-        const t = 1 - (this._swingTime / this._swingDuration);
-        const swing = Math.sin(t * Math.PI);
-        if (cat === 'hammer') {
-          arm.rotation.x = -2.0 * swing;
-          arm.rotation.z = 0;
-        } else if (cat === 'axe') {
-          arm.rotation.x = -1.4 * swing;
-          arm.rotation.z = 0.5 * swing;
-        } else {
-          arm.rotation.x = -1.6 * swing;
-          arm.rotation.z = 0;
-        }
-      } else {
-        arm.rotation.x = 0;
-        arm.rotation.z = 0;
+    // Delayed hit resolution (swing connects mid-animation)
+    if (this._pendingHit) {
+      this._pendingHit.delay -= delta;
+      if (this._pendingHit.delay <= 0) {
+        const { dmg, range } = this._pendingHit;
+        this._pendingHit = null;
+        this._resolveHit(dmg, range);
       }
     }
   }
