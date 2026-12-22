@@ -2,11 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
+// Per-weapon grip config.
+// position: offset in hand-bone local space (cm).
+// rotation: radians — the values from aim(0,1,0,0.3).
+// gripOffsetY: how far to shift the model down along its local Y so the
+//              *bottom* of the model sits at the hand (fixes center-pivot models).
 const GRIP_CONFIG = {
-  sword_long:   { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100 },
-  axe_battle:   { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100 },
-  hammer_war:   { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100 },
-  shield_round: { position: [0, 0, 0], rotation: [0, Math.PI / 2, 0],      scale: 100 },
+  sword_long:   { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100, gripOffsetY: -1.0 },
+  axe_battle:   { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100, gripOffsetY: -1.0 },
+  hammer_war:   { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100, gripOffsetY: -1.0 },
+  shield_round: { position: [0, 0, 0], rotation: [0, Math.PI / 2, 0],      scale: 100, gripOffsetY: 0.0 },
 };
 
 function modelForWeapon(id) {
@@ -83,12 +88,21 @@ export class WeaponAttachment {
 
       const clone = entry.prototype.clone(true);
       const cfg = entry.config;
-      clone.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
-      clone.rotation.set(cfg.rotation[0], cfg.rotation[1], cfg.rotation[2]);
-      clone.scale.setScalar(cfg.scale);
 
-      if (which === 'main') this.mainMesh = clone;
-      else this.offMesh = clone;
+      // Wrap in a parent Group so we can apply gripOffsetY cleanly
+      // without touching the GLB's own transform.
+      const wrapper = new THREE.Group();
+      wrapper.add(clone);
+
+      // Shift child inside wrapper so the model's bottom (grip) is at wrapper origin
+      clone.position.y += cfg.gripOffsetY;
+
+      wrapper.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
+      wrapper.rotation.set(cfg.rotation[0], cfg.rotation[1], cfg.rotation[2]);
+      wrapper.scale.setScalar(cfg.scale);
+
+      if (which === 'main') this.mainMesh = wrapper;
+      else this.offMesh = wrapper;
 
       this._attachIfNeeded(which);
       console.log('[WeaponAttachment] Loaded', modelKey, 'for', which);
