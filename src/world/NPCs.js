@@ -28,7 +28,7 @@ const SHOP_DEFS = [
 ];
 
 export class NPCSystem {
-  constructor(game, terrainSystem, collisionsSystem, villageSystem, shopUI = null, traderUI = null, foodMarketUI = null, alchemistUI = null) {
+  constructor(game, terrainSystem, collisionsSystem, villageSystem, shopUI = null, traderUI = null, foodMarketUI = null, alchemistUI = null, elderHallUI = null) {
     this.game = game;
     this.terrain = terrainSystem;
     this.collisions = collisionsSystem;
@@ -37,6 +37,7 @@ export class NPCSystem {
     this.traderUI = traderUI;
     this.foodMarketUI = foodMarketUI;
     this.alchemistUI = alchemistUI;
+    this.elderHallUI = elderHallUI;
 
     this.npcs = [];
     this._player = null;
@@ -275,6 +276,7 @@ export class NPCSystem {
     else if (npcId === 'trader' && this.traderUI) this.traderUI.show();
     else if (npcId === 'food' && this.foodMarketUI) this.foodMarketUI.show();
     else if (npcId === 'alchemist' && this.alchemistUI) this.alchemistUI.show();
+    else if (npcId === 'questhall' && this.elderHallUI) this.elderHallUI.show();
   }
 
   update(delta) {

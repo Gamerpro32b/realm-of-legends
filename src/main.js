@@ -26,6 +26,7 @@ import { ShopUI } from './ui/ShopUI.js';
 import { TraderUI } from './ui/TraderUI.js';
 import { FoodMarketUI } from './ui/FoodMarketUI.js';
 import { AlchemistUI } from './ui/AlchemistUI.js';
+import { ElderHallUI } from './ui/ElderHallUI.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -108,11 +109,13 @@ const shopUI = new ShopUI(game, playerData);
 const traderUI = new TraderUI(game, playerData);
 const foodMarketUI = new FoodMarketUI(game, playerData);
 const alchemistUI = new AlchemistUI(game, playerData);
+const elderHallUI = new ElderHallUI(game, playerData);
 const inventoryUI = new InventoryUI(game, playerData);
 window.__shopUI = shopUI;
 window.__traderUI = traderUI;
 window.__foodMarketUI = foodMarketUI;
 window.__alchemistUI = alchemistUI;
+window.__elderHallUI = elderHallUI;
 window.__inventoryUI = inventoryUI;
 
 let villageSystem = null;
@@ -154,7 +157,7 @@ Object.assign(bagBtn.style, {
   boxShadow: '0 0 10px rgba(0,0,0,0.6)', touchAction: 'manipulation',
 });
 bagBtn.addEventListener('click', () => {
-  if (shopUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open) return;
+  if (shopUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open || elderHallUI.open) return;
   inventoryUI.toggle();
 });
 document.body.appendChild(bagBtn);
@@ -170,6 +173,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   if (traderUI.open) traderUI.close();
   if (foodMarketUI.open) foodMarketUI.close();
   if (alchemistUI.open) alchemistUI.close();
+  if (elderHallUI.open) elderHallUI.close();
 
   loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
   playerSystem.input.x = 0; playerSystem.input.y = 0;
@@ -204,7 +208,7 @@ game.addSystem(joystick);
 const wireSystem = {
   update(delta) {
     playerData.tickBuffs(delta);
-    if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open) {
+    if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open || elderHallUI.open) {
       playerSystem.input.x = 0;
       playerSystem.input.y = 0;
       return;
@@ -310,7 +314,7 @@ window.__terrain = terrainSystem;
       await villageSystem.load();
       game.addSystem(villageSystem);
 
-      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI, foodMarketUI, alchemistUI);
+      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI, foodMarketUI, alchemistUI, elderHallUI);
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }
