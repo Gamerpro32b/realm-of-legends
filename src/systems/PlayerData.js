@@ -16,8 +16,10 @@ export class PlayerData {
     this.skillPoints = options.skillPoints ?? 0;
     this.inventory = [];
     this.equipment = emptyEquipment();
-    this.buffs = [];       // [{ type, value, remainingSec }]
+    this.buffs = [];
     this.poisoned = false;
+    this.quests = {};       // { questId: 'available' | 'active' | 'completed' | 'turned_in' }
+    this.reputation = 0;
 
     this._listeners = new Set();
   }
@@ -32,6 +34,20 @@ export class PlayerData {
   }
 
   get xpNext() { return this.level * 100; }
+
+  // === XP / LEVEL ===
+  addXP(amount) {
+    if (!amount || amount <= 0) return;
+    this.xp += amount;
+    while (this.xp >= this.xpNext) {
+      this.xp -= this.xpNext;
+      this.level += 1;
+      this.skillPoints += 1;
+      this.health = this.maxHealth;
+      this.stamina = this.maxStamina;
+    }
+    this._emit();
+  }
 
   // === BUY / SELL ===
   buyWeapon(weapon) {
@@ -127,7 +143,6 @@ export class PlayerData {
     return { ok: true, gainedHealth: gainedH, gainedHunger: gainedHun, gainedStamina: gainedSt };
   }
 
-  /** Called every frame from main loop. */
   tickBuffs(delta) {
     if (!this.buffs.length) return;
     let changed = false;
@@ -144,6 +159,54 @@ export class PlayerData {
   buffValue(type) {
     const b = this.buffs.find(x => x.type === type);
     return b ? b.value : 0;
+  }
+
+  // === QUESTS ===
+  questStatus(questId) {
+    return this.quests[questId] || 'available';
+  }
+
+  acceptQuest(quest) {
+    if (!quest) return { ok: false, reason: 'Unknown quest.' };
+    const st = this.questStatus(quest.id);
+    if (st !== 'available') return { ok: false, reason: 'Quest already accepted.' };
+    this.quests[quest.id] = 'active';
+    this._emit();
+    return { ok: true };
+  }
+
+  completeQuest(quest) {
+    if (!quest) return { ok: false, reason: 'Unknown quest.' };
+    const st = this.questStatus(quest.id);
+    if (st !== 'active') return { ok: false, reason: 'Quest is not active.' };
+
+    // Check objectives
+    for (const obj of quest.objectives || []) {
+      if (obj.type === 'have_item') {
+        if (this.countInInventory(obj.itemId) < obj.count) {
+          return { ok: false, reason: `Need ${obj.count}× ${obj.label}` };
+        }
+      }
+    }
+    // Consume required items
+    for (const obj of quest.objectives || []) {
+      if (obj.type === 'have_item') {
+        for (let i = 0; i < obj.count; i++) {
+          const idx = this.inventory.indexOf(obj.itemId);
+          if (idx !== -1) this.inventory.splice(idx, 1);
+        }
+      }
+    }
+
+    this.quests[quest.id] = 'turned_in';
+
+    const rewards = quest.rewards || {};
+    if (rewards.gold) this.gold += rewards.gold;
+    if (rewards.xp) this.addXP(rewards.xp);
+    if (rewards.reputation) this.reputation += rewards.reputation;
+
+    this._emit();
+    return { ok: true, rewards };
   }
 
   // === EQUIP / UNEQUIP ===
@@ -246,6 +309,8 @@ export class PlayerData {
       equipment: { ...this.equipment },
       buffs: this.buffs.map(b => ({ ...b })),
       poisoned: this.poisoned,
+      quests: { ...this.quests },
+      reputation: this.reputation,
     };
   }
 
@@ -264,6 +329,8 @@ export class PlayerData {
     if (Array.isArray(data.inventory)) this.inventory = data.inventory.slice();
     if (Array.isArray(data.buffs)) this.buffs = data.buffs.map(b => ({ ...b }));
     if (typeof data.poisoned === 'boolean') this.poisoned = data.poisoned;
+    if (data.quests && typeof data.quests === 'object') this.quests = { ...data.quests };
+    if (typeof data.reputation === 'number') this.reputation = data.reputation;
     if (data.equipment && typeof data.equipment === 'object') {
       this.equipment = { ...emptyEquipment(), ...data.equipment };
     } else if (typeof data.equippedId === 'string' && data.equippedId) {
