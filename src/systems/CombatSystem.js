@@ -1,189 +1,177 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-export class CombatSystem {
-  constructor(game, playerSystem, playerData, dummies = []) {
-    this.game = game;
+// For swords/axes/hammers we aim the weapon's local +Y up along the
+// character's forward vector (with a small upward tilt). This keeps the
+// weapon aligned with the hand no matter what rotation the skeleton bone has.
+const GRIP_CONFIG = {
+  sword_long: { position: [0, 2, 0], scale: 100, aimAxis: [0, 1, 0], tilt: 0.3 },
+  axe_battle: { position: [0, 2, 0], scale: 100, aimAxis: [0, 1, 0], tilt: 0.3 },
+  hammer_war: { position: [0, 2, 0], scale: 100, aimAxis: [0, 1, 0], tilt: 0.3 },
+  shield_round: { position: [0, 0, 0], scale: 100, aimAxis: [0, 0, 1], tilt: 0.0 },
+};
+
+function modelForWeapon(id) {
+  if (!id) return null;
+  if (id.startsWith('sword_')) return 'sword_long';
+  if (id.startsWith('axe_')) return 'axe_battle';
+  if (id.startsWith('hammer_')) return 'hammer_war';
+  if (id.startsWith('shield_')) return 'shield_round';
+  return null;
+}
+
+export class WeaponAttachment {
+  constructor(playerSystem, playerData) {
     this.player = playerSystem;
     this.data = playerData;
-    this.dummies = dummies;
-
-    this._cooldown = 0;
-    this._hintText = '';
-    this._hintTimer = 0;
-
-    this.attackRange = 2.4;
-    this.staminaPerAttack = 5;
-
-    this._buildButton();
+    
+    this.loader = new GLTFLoader();
+    this.loader.setMeshoptDecoder(MeshoptDecoder);
+    
+    this._cache = new Map();
+    this.currentMainId = null;
+    this.currentOffId = null;
+    this.mainMesh = null;
+    this.offMesh = null;
+    this._loadingMain = false;
+    this._loadingOff = false;
+    
+    // reusable temp vectors to avoid allocations every frame
+    this._tmpTarget = new THREE.Vector3();
+    this._tmpQA = new THREE.Quaternion();
+    this._tmpQB = new THREE.Quaternion();
+    this._tmpAxis = new THREE.Vector3();
+    
+    this.data.onChange(() => this.refresh());
+    this.refresh();
   }
-
-  _buildButton() {
-    this.btn = document.createElement('button');
-    this.btn.id = 'attack-button';
-    this.btn.textContent = '⚔';
-    Object.assign(this.btn.style, {
-      position: 'fixed',
-      right: '20px',
-      bottom: '170px',
-      width: '64px',
-      height: '64px',
-      borderRadius: '50%',
-      background: 'radial-gradient(circle at 30% 30%, #d9664a, #8a2a2a)',
-      border: '3px solid #ffe4b5',
-      color: '#fff',
-      fontSize: '28px',
-      lineHeight: '58px',
-      textAlign: 'center',
-      cursor: 'pointer',
-      zIndex: '1050',
-      boxShadow: '0 0 12px rgba(0,0,0,0.6)',
-      touchAction: 'manipulation',
-    });
-    this.btn.addEventListener('click', () => this.tryAttack());
-    document.body.appendChild(this.btn);
+  
+  refresh() {
+    this._sync(this.data.equipment.mainHand, 'main');
+    this._sync(this.data.equipment.offHand, 'off');
   }
-
-  _weaponCategory() {
-    const id = this.data.equipment.mainHand;
-    if (!id) return 'unarmed';
-    if (id.startsWith('hammer_')) return 'hammer';
-    if (id.startsWith('axe_'))    return 'axe';
-    if (id.startsWith('sword_'))  return 'sword';
-    return 'sword';
-  }
-
-  tryAttack() {
-    if (this._cooldown > 0) return;
-    if (this.data.stamina < this.staminaPerAttack) {
-      this._showHint('Not enough stamina.', '#e06060');
+  
+  _sync(equippedId, which) {
+    const currentField = which === 'main' ? 'currentMainId' : 'currentOffId';
+    if (equippedId === this[currentField]) {
+      this._attachIfNeeded(which);
       return;
     }
-
-    const st = this.data.stats;
-    const cat = this._weaponCategory();
-
-    // Pick animation clip based on weapon category
-    let animName = 'Sword slash 1';
-    if (cat === 'axe')    animName = 'Sword slash 3';
-    if (cat === 'hammer') animName = 'Sword combo';
-
-    // Trigger the real skeletal animation
-    this.player.playOneShot(animName, 0.75);
-
-    // Damage
-    const dmg = Math.round(st.attackMin + Math.random() * (st.attackMax - st.attackMin));
-
-    this.data.stamina = Math.max(0, this.data.stamina - this.staminaPerAttack);
-    this.data.markCombat();
-    this.data._emit();
-
-    const weaponSpeedMod = cat === 'hammer' ? 0.8 : cat === 'axe' ? 0.9 : 1.0;
-    const speedFactor = (st.attackSpeed || 1.0) * weaponSpeedMod;
-    this._cooldown = (0.75 / speedFactor) * (cat === 'hammer' ? 1.2 : cat === 'axe' ? 1.1 : 1.0);
-
-    const range = cat === 'sword' ? 2.4 : cat === 'axe' ? 2.2 : 2.1;
-
-    // Hit detection (delayed slightly so the swing connects mid-animation)
-    this._pendingHit = { delay: 0.22, dmg, range };
-  }
-
-  _resolveHit(dmg, range) {
-    let hit = 0;
-    const px = this.player.position.x;
-    const pz = this.player.position.z;
-    const fx = Math.sin(this.player.rotationY);
-    const fz = Math.cos(this.player.rotationY);
-
-    for (const d of this.dummies) {
-      if (!d.alive) continue;
-      const dx = d.position.x - px;
-      const dz = d.position.z - pz;
-      const dist = Math.hypot(dx, dz);
-      if (dist > range) continue;
-      const dot = (dx * fx + dz * fz) / Math.max(dist, 0.001);
-      if (dot < -0.2) continue;
-
-      d.takeDamage(dmg);
-      this._showDamageNumber(dmg);
-      hit++;
-    }
-
-    if (hit > 0) {
-      this._showHint(`Hit! ${dmg} damage.`, '#8adf8a');
-    } else {
-      this._showHint('Swing!', '#b89a6a');
+    this[currentField] = equippedId;
+    this._removeMesh(which);
+    if (equippedId) {
+      const key = modelForWeapon(equippedId);
+      if (key) this._loadAndAttach(key, which);
     }
   }
-
-  _showDamageNumber(dmg) {
-    const el = document.createElement('div');
-    el.textContent = '-' + dmg;
-    Object.assign(el.style, {
-      position: 'fixed',
-      left: '50%', top: '40%',
-      transform: 'translate(-50%, -50%)',
-      color: '#ffcc44',
-      fontFamily: 'Georgia, serif',
-      fontSize: '22px',
-      fontWeight: 'bold',
-      textShadow: '0 0 6px #000, 0 0 12px #ff8800',
-      pointerEvents: 'none',
-      zIndex: '1500',
-      opacity: '1',
-      transition: 'opacity 0.6s ease-out, transform 0.6s ease-out',
-    });
-    document.body.appendChild(el);
-    requestAnimationFrame(() => {
-      el.style.opacity = '0';
-      el.style.transform = 'translate(-50%, -90%)';
-    });
-    setTimeout(() => el.remove(), 700);
-  }
-
-  _showHint(text, color) {
-    this._hintText = text;
-    this._hintTimer = 1.2;
-    if (!this.hintEl) {
-      this.hintEl = document.createElement('div');
-      Object.assign(this.hintEl.style, {
-        position: 'fixed',
-        left: '50%',
-        bottom: '120px',
-        transform: 'translateX(-50%)',
-        padding: '6px 14px',
-        background: 'rgba(0,0,0,0.75)',
-        border: '1px solid #B88A38',
-        borderRadius: '6px',
-        color: '#e9c76a',
-        fontFamily: 'Georgia, serif',
-        fontSize: '13px',
-        zIndex: '1051',
-        pointerEvents: 'none',
-        opacity: '0',
-        transition: 'opacity 0.15s',
-      });
-      document.body.appendChild(this.hintEl);
-    }
-    this.hintEl.textContent = text;
-    this.hintEl.style.color = color;
-    this.hintEl.style.opacity = '1';
-  }
-
-  update(delta) {
-    if (this._cooldown > 0) this._cooldown -= delta;
-    if (this._hintTimer > 0) {
-      this._hintTimer -= delta;
-      if (this._hintTimer <= 0 && this.hintEl) this.hintEl.style.opacity = '0';
-    }
-
-    // Delayed hit resolution (swing connects mid-animation)
-    if (this._pendingHit) {
-      this._pendingHit.delay -= delta;
-      if (this._pendingHit.delay <= 0) {
-        const { dmg, range } = this._pendingHit;
-        this._pendingHit = null;
-        this._resolveHit(dmg, range);
+  
+  async _loadAndAttach(modelKey, which) {
+    const flag = which === 'main' ? '_loadingMain' : '_loadingOff';
+    if (this[flag]) return;
+    this[flag] = true;
+    
+    try {
+      let entry = this._cache.get(modelKey);
+      if (!entry) {
+        const gltf = await this.loader.loadAsync(`/assets/weapons/models/${modelKey}.glb`);
+        const config = GRIP_CONFIG[modelKey] || GRIP_CONFIG.sword_long;
+        gltf.scene.traverse((o) => {
+          if (o.isMesh) {
+            o.castShadow = true;
+            o.receiveShadow = false;
+            o.frustumCulled = false;
+          }
+        });
+        entry = { prototype: gltf.scene, config };
+        this._cache.set(modelKey, entry);
       }
+      
+      const currentId = which === 'main' ? this.currentMainId : this.currentOffId;
+      if (modelForWeapon(currentId) !== modelKey) return;
+      
+      const clone = entry.prototype.clone(true);
+      const cfg = entry.config;
+      clone.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
+      clone.scale.setScalar(cfg.scale);
+      
+      if (which === 'main') this.mainMesh = clone;
+      else this.offMesh = clone;
+      
+      this._attachIfNeeded(which);
+      // Aim immediately once attached (also re-applied each frame in update)
+      this._aim(this.mainMesh, 'main');
+      console.log('[WeaponAttachment] Loaded', modelKey, 'for', which);
+    } catch (err) {
+      console.error('[WeaponAttachment] Failed to load', modelKey, err);
+    } finally {
+      this[flag] = false;
+    }
+  }
+  
+  _attachIfNeeded(which) {
+    const mesh = which === 'main' ? this.mainMesh : this.offMesh;
+    const bone = which === 'main' ? this.player.rightHand : this.player.leftHand;
+    if (!mesh || !bone) return;
+    if (mesh.parent === bone) return;
+    
+    if (mesh.parent) mesh.parent.remove(mesh);
+    bone.add(mesh);
+    console.log('[WeaponAttachment] Attached', which, 'to hand bone');
+  }
+  
+  _removeMesh(which) {
+    const mesh = which === 'main' ? this.mainMesh : this.offMesh;
+    if (!mesh) return;
+    if (mesh.parent) mesh.parent.remove(mesh);
+    if (which === 'main') this.mainMesh = null;
+    else this.offMesh = null;
+  }
+  
+  /**
+   * Align the weapon so its local aimAxis points along the player's forward
+   * direction (with slight upward tilt). Equivalent to the console aim() helper.
+   */
+  _aim(mesh, which) {
+    if (!mesh || !this.player.rightHand) return;
+    const bone = which === 'main' ? this.player.rightHand : this.player.leftHand;
+    if (!bone) return;
+    
+    const cfg = GRIP_CONFIG[which === 'main' ? modelForWeapon(this.currentMainId) : modelForWeapon(this.currentOffId)];
+    if (!cfg) return;
+    
+    const tilt = cfg.tilt ?? 0.3;
+    const ax = cfg.aimAxis ?? [0, 1, 0];
+    
+    // Target direction: player forward + slight upward tilt
+    const p = this.player;
+    this._tmpTarget.set(
+      Math.sin(p.rotationY),
+      tilt,
+      Math.cos(p.rotationY)
+    ).normalize();
+    
+    // Source axis (the local direction the weapon model extends along)
+    this._tmpAxis.set(ax[0], ax[1], ax[2]).normalize();
+    
+    // qa = rotation that takes source axis → target direction
+    this._tmpQA.setFromUnitVectors(this._tmpAxis, this._tmpTarget);
+    
+    // qb = inverse of hand bone's world rotation
+    bone.getWorldQuaternion(this._tmpQB).invert();
+    
+    // mesh.quaternion = qb * qa  → weapon aligned with world target direction
+    mesh.quaternion.copy(this._tmpQB.multiply(this._tmpQA));
+  }
+  
+  update() {
+    if (this.mainMesh && this.player.rightHand) {
+      if (this.mainMesh.parent !== this.player.rightHand) this._attachIfNeeded('main');
+      this._aim(this.mainMesh, 'main');
+    }
+    if (this.offMesh && this.player.leftHand) {
+      if (this.offMesh.parent !== this.player.leftHand) this._attachIfNeeded('off');
+      this._aim(this.offMesh, 'off');
     }
   }
 }
