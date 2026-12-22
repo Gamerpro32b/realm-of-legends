@@ -2,11 +2,20 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
+/**
+ * Per-weapon grip config.
+ * position: offset inside the hand bone (in bone-local space — Mixamo bones are cm, so values are large)
+ * rotation: local rotation so the blade/head extends forward from the grip
+ * scale:    uniform scale (100 because Mixamo rig is in cm, weapon GLBs are in metres)
+ *
+ * NOTE: position keeps the grip in the palm. rotation only turns the model,
+ *       it does NOT move the grip away from the hand.
+ */
 const GRIP_CONFIG = {
-  sword_long: { position: [0, 2, 0], scale: 100, aimAxis: [0, 1, 0], tilt: 0.3 },
-  axe_battle: { position: [0, 2, 0], scale: 100, aimAxis: [0, 1, 0], tilt: 0.3 },
-  hammer_war: { position: [0, 2, 0], scale: 100, aimAxis: [0, 1, 0], tilt: 0.3 },
-  shield_round: { position: [0, 0, 0], scale: 100, aimAxis: [0, 0, 1], tilt: 0.0 },
+  sword_long: { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100 },
+  axe_battle: { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100 },
+  hammer_war: { position: [0, 2, 0], rotation: [-1.392, 0.727, -1.199], scale: 100 },
+  shield_round: { position: [0, 0, 0], rotation: [0, Math.PI / 2, 0], scale: 100 },
 };
 
 function modelForWeapon(id) {
@@ -33,11 +42,6 @@ export class WeaponAttachment {
     this.offMesh = null;
     this._loadingMain = false;
     this._loadingOff = false;
-    
-    this._tmpTarget = new THREE.Vector3();
-    this._tmpQA = new THREE.Quaternion();
-    this._tmpQB = new THREE.Quaternion();
-    this._tmpAxis = new THREE.Vector3();
     
     this.data.onChange(() => this.refresh());
     this.refresh();
@@ -89,13 +93,13 @@ export class WeaponAttachment {
       const clone = entry.prototype.clone(true);
       const cfg = entry.config;
       clone.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
+      clone.rotation.set(cfg.rotation[0], cfg.rotation[1], cfg.rotation[2]);
       clone.scale.setScalar(cfg.scale);
       
       if (which === 'main') this.mainMesh = clone;
       else this.offMesh = clone;
       
       this._attachIfNeeded(which);
-      this._aim(this.mainMesh, 'main');
       console.log('[WeaponAttachment] Loaded', modelKey, 'for', which);
     } catch (err) {
       console.error('[WeaponAttachment] Failed to load', modelKey, err);
@@ -123,39 +127,12 @@ export class WeaponAttachment {
     else this.offMesh = null;
   }
   
-  _aim(mesh, which) {
-    if (!mesh) return;
-    const bone = which === 'main' ? this.player.rightHand : this.player.leftHand;
-    if (!bone) return;
-    
-    const id = which === 'main' ? this.currentMainId : this.currentOffId;
-    const cfg = GRIP_CONFIG[modelForWeapon(id)];
-    if (!cfg) return;
-    
-    const tilt = cfg.tilt ?? 0.3;
-    const ax = cfg.aimAxis ?? [0, 1, 0];
-    
-    const p = this.player;
-    this._tmpTarget.set(
-      Math.sin(p.rotationY),
-      tilt,
-      Math.cos(p.rotationY)
-    ).normalize();
-    
-    this._tmpAxis.set(ax[0], ax[1], ax[2]).normalize();
-    this._tmpQA.setFromUnitVectors(this._tmpAxis, this._tmpTarget);
-    bone.getWorldQuaternion(this._tmpQB).invert();
-    mesh.quaternion.copy(this._tmpQB.multiply(this._tmpQA));
-  }
-  
   update() {
-    if (this.mainMesh && this.player.rightHand) {
-      if (this.mainMesh.parent !== this.player.rightHand) this._attachIfNeeded('main');
-      this._aim(this.mainMesh, 'main');
+    if (this.mainMesh && this.player.rightHand && this.mainMesh.parent !== this.player.rightHand) {
+      this._attachIfNeeded('main');
     }
-    if (this.offMesh && this.player.leftHand) {
-      if (this.offMesh.parent !== this.player.leftHand) this._attachIfNeeded('off');
-      this._aim(this.offMesh, 'off');
+    if (this.offMesh && this.player.leftHand && this.offMesh.parent !== this.player.leftHand) {
+      this._attachIfNeeded('off');
     }
   }
 }
