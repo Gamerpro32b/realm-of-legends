@@ -24,6 +24,7 @@ import { SaveManager } from './systems/SaveManager.js';
 import { PlayerData } from './systems/PlayerData.js';
 import { ShopUI } from './ui/ShopUI.js';
 import { TraderUI } from './ui/TraderUI.js';
+import { FoodMarketUI } from './ui/FoodMarketUI.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -137,9 +138,11 @@ game.addSystem(playerSystem);
 
 const shopUI = new ShopUI(game, playerData);
 const traderUI = new TraderUI(game, playerData);
+const foodMarketUI = new FoodMarketUI(game, playerData);
 const inventoryUI = new InventoryUI(game, playerData);
 window.__shopUI = shopUI;
 window.__traderUI = traderUI;
+window.__foodMarketUI = foodMarketUI;
 window.__inventoryUI = inventoryUI;
 
 let villageSystem = null;
@@ -200,7 +203,7 @@ Object.assign(bagBtn.style, {
   touchAction: 'manipulation',
 });
 bagBtn.addEventListener('click', () => {
-  if (shopUI.open || traderUI.open) return;
+  if (shopUI.open || traderUI.open || foodMarketUI.open) return;
   inventoryUI.toggle();
 });
 document.body.appendChild(bagBtn);
@@ -220,6 +223,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   if (inventoryUI.open) inventoryUI.close();
   if (shopUI.open) shopUI.close();
   if (traderUI.open) traderUI.close();
+  if (foodMarketUI.open) foodMarketUI.close();
 
   loading.show(
     `Entering ${nextZone.name}`,
@@ -260,7 +264,7 @@ game.addSystem(joystick);
 
 const wireSystem = {
   update() {
-    if (shopUI.open || inventoryUI.open || traderUI.open) {
+    if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open) {
       playerSystem.input.x = 0;
       playerSystem.input.y = 0;
       return;
@@ -365,7 +369,7 @@ const debugSystem = {
       `weather: ${weatherSystem.state} (rain ${weatherSystem.rainAmount.toFixed(2)}, fog ${weatherSystem.fogAmount.toFixed(2)}, snow ${weatherSystem.snowAmount.toFixed(2)})\n` +
       `joy: (${joystick.x.toFixed(2)}, ${joystick.y.toFixed(2)})\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
-      `gold: ${playerData.gold}  level: ${playerData.level}\n` +
+      `gold: ${playerData.gold}  level: ${playerData.level}  hp: ${playerData.health}/${playerData.maxHealth}  hunger: ${playerData.hunger}/${playerData.maxHunger}\n` +
       `inv: ${playerData.inventory.length} items\n` +
       `obstacles: ${collisionsSystem.obstacles.length}\n` +
       `<span style="color:#0ff">cached: ${cachedCount}</span>`;
@@ -395,7 +399,7 @@ window.__terrain = terrainSystem;
       await villageSystem.load();
       game.addSystem(villageSystem);
 
-      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI);
+      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI, foodMarketUI);
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }

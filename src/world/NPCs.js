@@ -21,16 +21,21 @@ const SHOP_DEFS = [
     "The old roads are not safe anymore.",
     "There is a task for one with your courage."
   ]},
+  { id: 'food',       name: 'Mama Ngozi', color: 0xc07a3a, lines: [
+    "Warm food for the road, traveller.",
+    "The jollof is fresh from the pot today."
+  ]},
 ];
 
 export class NPCSystem {
-  constructor(game, terrainSystem, collisionsSystem, villageSystem, shopUI = null, traderUI = null) {
+  constructor(game, terrainSystem, collisionsSystem, villageSystem, shopUI = null, traderUI = null, foodMarketUI = null) {
     this.game = game;
     this.terrain = terrainSystem;
     this.collisions = collisionsSystem;
     this.village = villageSystem;
     this.shopUI = shopUI;
     this.traderUI = traderUI;
+    this.foodMarketUI = foodMarketUI;
 
     this.npcs = [];
     this._player = null;
@@ -172,6 +177,7 @@ export class NPCSystem {
       this._baseClips = gltf.animations || [];
       this._modelReady = true;
       this._spawnAll();
+      this._spawnFoodMerchant();
     }).catch((err) => {
       console.warn('[NPCSystem] player_lite.glb load failed, NPCs skipped:', err);
     });
@@ -184,6 +190,57 @@ export class NPCSystem {
       if (!def) continue;
       this._spawnNPC(def, shop);
     }
+  }
+
+  _spawnFoodMerchant() {
+    const def = SHOP_DEFS.find((d) => d.id === 'food');
+    if (!def) return;
+    const pos = this.village?.POS?.foodMerchant;
+    if (!pos) return;
+
+    const x = pos.x + 2.4;
+    const z = pos.z + 0.6;
+    const baseY = this.terrain.heightAt(x, z);
+    const R = Math.atan2(-x, -z);
+
+    const model = skeletonClone(this._baseGltf.scene);
+    model.position.set(x, baseY, z);
+    model.rotation.y = R;
+
+    const tint = new THREE.Color(def.color);
+    model.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = false;
+        o.receiveShadow = true;
+        o.frustumCulled = true;
+        if (o.material) {
+          const mat = o.material.clone();
+          if (mat.color) mat.color.multiply(tint);
+          o.material = mat;
+        }
+      }
+    });
+    this.game.scene.add(model);
+
+    let mixer = null;
+    let idleAction = null;
+    const idleClip = (this._baseClips || []).find(c => c.name.toLowerCase() === 'idle') || this._baseClips[0];
+    if (idleClip) {
+      mixer = new THREE.AnimationMixer(model);
+      idleAction = mixer.clipAction(idleClip);
+      idleAction.play();
+      mixer.update(0);
+    }
+
+    if (this.collisions) {
+      this.collisions.addObstacle(x, z, 0.35, 'npc_food');
+    }
+
+    this.npcs.push({
+      def, shop: null, model, mixer, idleAction,
+      position: new THREE.Vector3(x, baseY, z),
+      worldX: x, worldZ: z, worldY: baseY, rotationY: R,
+    });
   }
 
   _spawnNPC(def, shop) {
@@ -238,10 +295,7 @@ export class NPCSystem {
     this.npcs.push({
       def, shop, model, mixer, idleAction,
       position: new THREE.Vector3(wx, baseY, wz),
-      worldX: wx,
-      worldZ: wz,
-      worldY: baseY,
-      rotationY: R,
+      worldX: wx, worldZ: wz, worldY: baseY, rotationY: R,
     });
   }
 
@@ -299,6 +353,8 @@ export class NPCSystem {
       this.shopUI.show();
     } else if (npcId === 'trader' && this.traderUI && this.traderUI.show) {
       this.traderUI.show();
+    } else if (npcId === 'food' && this.foodMarketUI && this.foodMarketUI.show) {
+      this.foodMarketUI.show();
     }
   }
 
