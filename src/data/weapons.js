@@ -1,8 +1,6 @@
 /**
- * weapons.js — the 18 Blacksmith (Alágbẹ̀dẹ) weapons.
- * Each weapon has a permanent ID (never translated) and a display name.
- * Icons: /assets/weapons/<category>/<id>.png (512px PNGs, transparent).
- * SVG fallbacks remain in place for ShopUI's onerror handler.
+ * weapons.js — 18 Blacksmith weapons + 4 off-hand shields.
+ * Shields equip to offHand and give defence.
  */
 
 const SVG_HEADER = 'data:image/svg+xml;utf8,';
@@ -39,20 +37,26 @@ function svgAxe() {
   return SVG_HEADER + encodeURIComponent(svg);
 }
 
+function svgShield() {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>
+    <rect width='64' height='64' fill='#171817'/>
+    <g fill='none' stroke='#B88A38' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'>
+      <circle cx='32' cy='32' r='22'/>
+      <circle cx='32' cy='32' r='6'/>
+      <path d='M32 10 L32 54'/><path d='M10 32 L54 32'/>
+    </g></svg>`;
+  return SVG_HEADER + encodeURIComponent(svg);
+}
+
 const SVG_FALLBACK = {
   sword: svgSword(),
   hammer: svgHammer(),
   axe: svgAxe(),
+  shield: svgShield(),
 };
 
 const w = (id, name, category, requiredLevel, damageMin, damageMax, buyPrice, rarity, description) => ({
-  id,
-  name,
-  category,
-  requiredLevel,
-  damageMin,
-  damageMax,
-  buyPrice,
+  id, name, category, requiredLevel, damageMin, damageMax, buyPrice,
   sellPrice: Math.floor(buyPrice * 0.5),
   rarity: rarity || 'common',
   attackSpeed: 1.0,
@@ -60,6 +64,19 @@ const w = (id, name, category, requiredLevel, damageMin, damageMax, buyPrice, ra
   description: description || '',
   icon: `/assets/weapons/${category}s/${id}.png`,
   iconFallback: SVG_FALLBACK[category],
+});
+
+const s = (id, name, requiredLevel, defence, buyPrice, rarity, description) => ({
+  id, name, category: 'shield', requiredLevel,
+  damageMin: 0, damageMax: 0,
+  defence,
+  buyPrice, sellPrice: Math.floor(buyPrice * 0.5),
+  rarity: rarity || 'common',
+  attackSpeed: 1.0,
+  durability: 100,
+  description: description || '',
+  icon: `/assets/weapons/shields/${id}.png`,
+  iconFallback: SVG_FALLBACK.shield,
 });
 
 export const WEAPONS = [
@@ -70,7 +87,7 @@ export const WEAPONS = [
   w('sword_amadioha_edge', "Amadioha's Edge", 'sword', 10, 12, 16, 450, 'uncommon', 'Lightning-veined steel forged beneath the storm.'),
   w('sword_lion_king', 'Sword of the Lion King', 'sword', 15, 16, 21, 850, 'rare', 'Worn only by the one who has tamed the plains.'),
   w('sword_oshun_royal', "Ọ̀ṣun's Royal Blade", 'sword', 25, 27, 33, 2050, 'epic', 'A ceremonial blade said to hum near sweet water.'),
-  
+
   // HAMMERS
   w('hammer_apprentice', "Apprentice's Forge Hammer", 'hammer', 1, 2, 5, 35, 'common', 'Scorched from many novice mistakes.'),
   w('hammer_iron_clan', 'Hammer of the Iron Clan', 'hammer', 3, 5, 9, 110, 'common', 'The Iron Clan strikes hard.'),
@@ -78,7 +95,7 @@ export const WEAPONS = [
   w('hammer_amadioha_thunder', "Amadioha's Thunder Hammer", 'hammer', 10, 12, 18, 500, 'uncommon', 'The thud of this hammer echoes for miles.'),
   w('hammer_earth_keeper', 'Hammer of the Earth Keeper', 'hammer', 15, 17, 23, 950, 'rare', 'Said to have split the first mountain.'),
   w('hammer_ala_judgement', "Ala's Judgement", 'hammer', 20, 19, 23, 1730, 'epic', 'A heavy verdict on any foe.'),
-  
+
   // AXES
   w('axe_hunter', "Hunter's Hatchet", 'axe', 1, 3, 6, 45, 'common', 'Balanced for one-handed swings.'),
   w('axe_northern_guard', 'Axe of the Northern Guard', 'axe', 3, 6, 9, 120, 'common', 'Issued to the northern watch.'),
@@ -86,6 +103,12 @@ export const WEAPONS = [
   w('axe_sarki_battle', "Sarki's Battle Axe", 'axe', 10, 13, 18, 550, 'uncommon', 'Sarki wielded this axe across the open field.'),
   w('axe_seven_kingdoms', 'Axe of the Seven Kingdoms', 'axe', 15, 18, 24, 1100, 'rare', 'Carvings on the haft tell of seven old kings.'),
   w('axe_king_executioner', "The King's Executioner", 'axe', 20, 22, 29, 1800, 'epic', 'A single, decisive cut.'),
+
+  // SHIELDS
+  s('shield_round_wood',    'Round Wooden Shield',  1,  2, 30,  'common',   'A simple wooden shield. Better than nothing.'),
+  s('shield_iron_rim',      'Iron-Rimmed Shield',   4,  4, 90,  'common',   'Wood reinforced with iron.'),
+  s('shield_guard_oy',      'Ọ̀yọ́ Guard Shield',    8,  7, 220, 'uncommon', 'The mark of the Ọ̀yọ́ Guard is carved across its face.'),
+  s('shield_ancestral',     'Ancestral War Shield', 15, 12, 600, 'rare', 'Old bronze, old scars, old protection.'),
 ];
 
 export const WEAPONS_BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
@@ -93,7 +116,8 @@ export const WEAPONS_BY_ID = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 export function getWeapon(id) { return WEAPONS_BY_ID[id] || null; }
 
 export const WEAPON_PAGES = [
-  { label: 'Swords', category: 'sword', items: WEAPONS.filter(w => w.category === 'sword') },
+  { label: 'Swords',  category: 'sword',  items: WEAPONS.filter(w => w.category === 'sword') },
   { label: 'Hammers', category: 'hammer', items: WEAPONS.filter(w => w.category === 'hammer') },
-  { label: 'Axes', category: 'axe', items: WEAPONS.filter(w => w.category === 'axe') },
+  { label: 'Axes',    category: 'axe',    items: WEAPONS.filter(w => w.category === 'axe') },
+  { label: 'Shields', category: 'shield', items: WEAPONS.filter(w => w.category === 'shield') },
 ];
