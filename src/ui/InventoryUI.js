@@ -1,13 +1,8 @@
 import { getWeapon } from '../data/weapons.js';
 import { getAnyItem } from '../data/traderItems.js';
 import { EQUIPMENT_SLOTS } from '../data/equipmentSlots.js';
+import { PlayerData } from '../systems/PlayerData.js';
 
-/**
- * InventoryUI — landscape fullscreen panel with 3 screens:
- *   INVENTORY — equipment slots, hero card, tabs, bag grid, actions
- *   STATUS    — level, xp, health, hunger, stamina, attack, defence, speed, skill points
- *   SKILLS    — placeholder foundation (Melee / Bow / Magic), no upgrade logic yet
- */
 export class InventoryUI {
   constructor(game, playerData) {
     this.game = game;
@@ -27,16 +22,10 @@ export class InventoryUI {
     this.root = document.createElement('div');
     this.root.id = 'inv-root';
     Object.assign(this.root.style, {
-      position: 'fixed',
-      inset: '0',
-      zIndex: '2100',
-      display: 'none',
+      position: 'fixed', inset: '0', zIndex: '2100', display: 'none',
       background: 'linear-gradient(180deg, rgba(23,24,23,0.97) 0%, rgba(10,10,9,0.99) 100%)',
-      color: '#f2e6c8',
-      fontFamily: 'Georgia, serif',
-      overflow: 'hidden',
-      userSelect: 'none',
-      flexDirection: 'column',
+      color: '#f2e6c8', fontFamily: 'Georgia, serif',
+      overflow: 'hidden', userSelect: 'none', flexDirection: 'column',
     });
 
     // Header
@@ -65,10 +54,7 @@ export class InventoryUI {
         fontSize: '12px', letterSpacing: '2px', cursor: 'pointer',
         touchAction: 'manipulation',
       });
-      b.addEventListener('click', () => {
-        this.screen = s.id;
-        this._refresh();
-      });
+      b.addEventListener('click', () => { this.screen = s.id; this._refresh(); });
       screenTabs.appendChild(b);
       this.screenTabs[s.id] = b;
     }
@@ -93,11 +79,9 @@ export class InventoryUI {
     header.appendChild(this.goldEl);
     header.appendChild(closeBtn);
 
-    // === SCREEN: INVENTORY ===
+    // === INVENTORY SCREEN ===
     this.invScreen = document.createElement('div');
-    Object.assign(this.invScreen.style, {
-      display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0',
-    });
+    Object.assign(this.invScreen.style, { display: 'flex', flexDirection: 'column', flex: '1', minHeight: '0' });
 
     const mid = document.createElement('div');
     Object.assign(mid.style, {
@@ -107,8 +91,7 @@ export class InventoryUI {
 
     const leftCol = document.createElement('div');
     Object.assign(leftCol.style, {
-      flex: '0 0 34%', display: 'flex', flexDirection: 'column',
-      gap: '6px', minHeight: '0',
+      flex: '0 0 34%', display: 'flex', flexDirection: 'column', gap: '6px', minHeight: '0',
     });
     const equipTitle = document.createElement('div');
     equipTitle.textContent = 'EQUIPMENT';
@@ -133,9 +116,7 @@ export class InventoryUI {
     leftCol.appendChild(this.slotGrid);
 
     const rightCol = document.createElement('div');
-    Object.assign(rightCol.style, {
-      flex: '1', display: 'flex', flexDirection: 'column', gap: '6px', minHeight: '0',
-    });
+    Object.assign(rightCol.style, { flex: '1', display: 'flex', flexDirection: 'column', gap: '6px', minHeight: '0' });
 
     const tabs = document.createElement('div');
     Object.assign(tabs.style, { display: 'flex', gap: '4px', overflowX: 'auto', flexShrink: '0' });
@@ -232,13 +213,13 @@ export class InventoryUI {
     this.invScreen.appendChild(this.info);
     this.invScreen.appendChild(actionRow);
 
-    // === SCREEN: STATUS ===
+    // === STATUS SCREEN ===
     this.statusScreen = document.createElement('div');
     Object.assign(this.statusScreen.style, {
       display: 'none', flex: '1', padding: '14px 20px', overflowY: 'auto', minHeight: '0',
     });
 
-    // === SCREEN: SKILLS ===
+    // === SKILLS SCREEN ===
     this.skillsScreen = document.createElement('div');
     Object.assign(this.skillsScreen.style, {
       display: 'none', flex: '1', padding: '14px 20px', overflowY: 'auto', minHeight: '0',
@@ -254,20 +235,9 @@ export class InventoryUI {
     this.data.onChange(() => { if (this.open) this._refresh(); });
   }
 
-  show() {
-    this.open = true;
-    this.root.style.display = 'flex';
-    this._refresh();
-  }
-
-  close() {
-    this.open = false;
-    this.root.style.display = 'none';
-  }
-
-  toggle() {
-    if (this.open) this.close(); else this.show();
-  }
+  show() { this.open = true; this.root.style.display = 'flex'; this._refresh(); }
+  close() { this.open = false; this.root.style.display = 'none'; }
+  toggle() { if (this.open) this.close(); else this.show(); }
 
   _showHint(text, color = '#b89a6a') {
     this.hintEl.textContent = text;
@@ -278,8 +248,8 @@ export class InventoryUI {
 
   _categoryOf(item) {
     if (!item) return 'misc';
-    if (item.category === 'food' || item.itemType === 'consumable' && item.hunger) return 'consumables';
-    if (item.category === 'survival' || item.category === 'fishing') return 'consumables';
+    if (item.category === 'food' || (item.itemType === 'consumable' && item.hunger)) return 'consumables';
+    if (item.category === 'survival' || item.category === 'fishing' || item.category === 'potion') return 'consumables';
     if (item.category === 'crafting') return 'crafting';
     if (item.category === 'trade') return 'trade';
     if (item.itemType === 'consumable') return 'consumables';
@@ -328,7 +298,8 @@ export class InventoryUI {
     this.charCard.innerHTML =
       `<div style="color:#e9c76a;font-weight:bold;flex-basis:100%;">Hero</div>` +
       `<div>Level ${this.data.level}</div>` +
-      `<div>ATK ${st.attackMin}–${st.attackMax}</div>` +
+      `<div>ATK ${Math.round(st.attackMin)}–${Math.round(st.attackMax)}</div>` +
+      `<div>DEF ${Math.round(st.defence)}</div>` +
       `<div>HP ${st.health}/${st.maxHealth}</div>` +
       `<div>HUNGER ${st.hunger}/${st.maxHunger}</div>`;
 
@@ -499,7 +470,6 @@ export class InventoryUI {
       this.info.innerHTML = `<div style="color:#b89a6a;">Select an item to see details.</div>`;
     }
 
-    // Button states
     const selItem = this.selectedId ? getAnyItem(this.selectedId) : null;
     const inInv = selItem && this.data.inventory.includes(selItem.id);
     const isEq = selItem && this.data.isEquipped(selItem.id);
@@ -507,16 +477,12 @@ export class InventoryUI {
 
     this.useBtn.disabled = !inInv || !selItem.usable;
     this.useBtn.style.opacity = (!inInv || !selItem.usable) ? '0.4' : '1';
-
     this.plusBtn.disabled = !inInv || !isWeapon;
     this.plusBtn.style.opacity = (!inInv || !isWeapon) ? '0.4' : '1';
-
     this.minusBtn.disabled = !selItem || (!inInv && !isEq);
     this.minusBtn.style.opacity = (!selItem || (!inInv && !isEq)) ? '0.4' : '1';
-
     this.sellBtn.disabled = !inInv;
     this.sellBtn.style.opacity = inInv ? '1' : '0.4';
-
     this.dropBtn.disabled = !inInv;
     this.dropBtn.style.opacity = inInv ? '1' : '0.4';
   }
@@ -537,7 +503,11 @@ export class InventoryUI {
             <div style="color:#e9c76a; font-size:15px; font-weight:bold;">Hero</div>
             <div>Level: ${d.level}</div>
             <div>XP: ${st.xp} / ${st.xpNext} (${xpPct}%)</div>
-            <div>Skill Points: ${st.skillPoints}</div>
+            <div style="background:#0e0b08; border:1px solid #3a2b1c; border-radius:4px; height:10px; overflow:hidden; margin-top:4px;">
+              <div style="background:linear-gradient(90deg,#B88A38,#e9c76a); height:100%; width:${xpPct}%;"></div>
+            </div>
+            <div>Skill Points: ${st.skillPoints} (spent: ${d.skillsSpent})</div>
+            <div>Reputation: ${d.reputation}</div>
           </div>
           <div style="background:#171817; border:2px solid #70402B; border-radius:8px; padding:14px; font-size:13px; line-height:1.7;">
             <div style="color:#B88A38; font-size:11px; letter-spacing:2px; margin-bottom:4px;">VITALS</div>
@@ -549,56 +519,62 @@ export class InventoryUI {
         <div style="flex:1; display:flex; flex-direction:column; gap:8px;">
           <div style="color:#B88A38; font-size:12px; letter-spacing:2px;">COMBAT</div>
           <div style="background:#171817; border:2px solid #70402B; border-radius:8px; padding:14px; font-size:13px; line-height:1.7;">
-            <div>Attack: ${st.attackMin}–${st.attackMax}</div>
+            <div>Attack: ${Math.round(st.attackMin)}–${Math.round(st.attackMax)}</div>
             <div>Attack Speed: ${st.attackSpeed.toFixed(2)}</div>
-            <div>Defence: ${st.defence}</div>
+            <div>Defence: ${Math.round(st.defence)}</div>
             <div>Speed: ${st.speed}</div>
+          </div>
+          <div style="background:#171817; border:2px solid #70402B; border-radius:8px; padding:10px; font-size:12px; color:#b89a6a;">
+            Developer test: <button id="dev-xp-btn" style="padding:4px 10px; background:#33304F; color:#e9c76a; border:1px solid #B88A38; border-radius:4px; cursor:pointer;">+100 XP</button>
           </div>
         </div>
       </div>
     `;
+
+    const devBtn = this.statusScreen.querySelector('#dev-xp-btn');
+    if (devBtn) {
+      devBtn.addEventListener('click', () => {
+        const res = this.data.addXP(100);
+        this._refresh();
+        if (res.leveledUp) console.log('[DEV] Level up! Now level', this.data.level);
+      });
+    }
   }
 
   _refreshSkills() {
     const sp = this.data.skillPoints;
-    const skillDefs = [
-      { cat: 'Melee', name: 'Weapon Mastery',   desc: 'Increases damage with swords, axes and hammers.',  unlocked: true,  cost: 1 },
-      { cat: 'Melee', name: 'Shield Wall',      desc: 'Improves defence when a shield is equipped.',      unlocked: false, cost: 1 },
-      { cat: 'Bow',   name: 'Steady Aim',       desc: 'Improves accuracy with ranged weapons.',           unlocked: false, cost: 1 },
-      { cat: 'Bow',   name: 'Quick Draw',       desc: 'Shortens time between ranged attacks.',            unlocked: false, cost: 1 },
-      { cat: 'Magic', name: 'Spark of the Storm', desc: 'Lightning magic — damage and control.',          unlocked: false, cost: 1 },
-      { cat: 'Magic', name: 'Root of the Earth',  desc: 'Earth magic — defence and stability.',           unlocked: false, cost: 1 },
-    ];
+    const skills = PlayerData.SKILLS;
 
-    const grouped = { Melee: [], Bow: [], Magic: [] };
-    for (const s of skillDefs) grouped[s.cat].push(s);
-
-    const makeCard = (s) => `
-      <div style="background:#171817; border:2px solid ${s.unlocked ? '#70402B' : '#3a2b1c'}; border-radius:8px; padding:10px 12px; margin-bottom:6px; opacity:${s.unlocked ? '1' : '0.55'};">
-        <div style="color:#e9c76a; font-size:13px; font-weight:bold;">${s.name}</div>
-        <div style="color:#b89a6a; font-size:11px; margin-top:2px;">${s.desc}</div>
-        <div style="font-size:11px; margin-top:4px; color:#8adf8a;">${s.unlocked ? `Unlocked • Cost: ${s.cost} SP` : `Locked • Cost: ${s.cost} SP`}</div>
-      </div>
-    `;
+    const cards = Object.entries(skills).map(([key, def]) => {
+      const lvl = this.data.skillLevels[key] || 0;
+      const canSpend = sp > 0 && lvl < 10;
+      return `
+        <div style="background:#171817; border:2px solid #70402B; border-radius:8px; padding:12px 14px; margin-bottom:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="color:#e9c76a; font-size:14px; font-weight:bold;">${def.name} <span style="color:#b89a6a; font-size:11px;">(Level ${lvl}/10)</span></div>
+              <div style="color:#b89a6a; font-size:11px; margin-top:2px;">${def.desc}</div>
+            </div>
+            <button data-skill="${key}" style="padding:8px 16px; background:${canSpend ? '#263D32' : '#2a2a2a'}; color:#e9c76a; border:2px solid ${canSpend ? '#B88A38' : '#3a2b1c'}; border-radius:6px; font-family:Georgia,serif; font-size:12px; cursor:${canSpend ? 'pointer' : 'not-allowed'}; opacity:${canSpend ? '1' : '0.5'};" ${canSpend ? '' : 'disabled'}>+1 SP</button>
+          </div>
+        </div>
+      `;
+    }).join('');
 
     this.skillsScreen.innerHTML = `
       <div style="color:#B88A38; font-size:12px; letter-spacing:2px; margin-bottom:6px;">SKILLS — Available Skill Points: ${sp}</div>
-      <div style="color:#b89a6a; font-size:11px; margin-bottom:10px;">Upgrading skills is a future feature. This panel is a foundation.</div>
-      <div style="display:flex; gap:12px;">
-        <div style="flex:1;">
-          <div style="color:#B88A38; font-size:11px; letter-spacing:2px; margin-bottom:4px;">MELEE</div>
-          ${grouped.Melee.map(makeCard).join('')}
-        </div>
-        <div style="flex:1;">
-          <div style="color:#B88A38; font-size:11px; letter-spacing:2px; margin-bottom:4px;">BOW</div>
-          ${grouped.Bow.map(makeCard).join('')}
-        </div>
-        <div style="flex:1;">
-          <div style="color:#B88A38; font-size:11px; letter-spacing:2px; margin-bottom:4px;">MAGIC</div>
-          ${grouped.Magic.map(makeCard).join('')}
-        </div>
-      </div>
+      <div style="color:#b89a6a; font-size:11px; margin-bottom:10px;">Spend points on permanent stat improvements. Level-ups grant 1 SP each.</div>
+      ${cards}
     `;
+
+    this.skillsScreen.querySelectorAll('button[data-skill]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-skill');
+        const res = this.data.spendSkillPoint(key);
+        if (!res.ok) alert(res.reason);
+        this._refresh();
+      });
+    });
   }
 
   _actionUse() {
@@ -610,6 +586,7 @@ export class InventoryUI {
       const parts = [];
       if (res.gainedHunger > 0) parts.push(`Hunger +${res.gainedHunger}`);
       if (res.gainedHealth > 0) parts.push(`Health +${res.gainedHealth}`);
+      if (res.gainedStamina > 0) parts.push(`Stamina +${res.gainedStamina}`);
       this._showHint(`Used ${item.name}${parts.length ? ' — ' + parts.join(', ') : ''}.`, '#8adf8a');
     } else {
       this._showHint(res.reason || 'Cannot use.', '#e06060');
