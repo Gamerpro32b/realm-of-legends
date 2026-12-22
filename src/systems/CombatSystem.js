@@ -32,7 +32,7 @@ export class CombatSystem {
     this.btn.textContent = '⚔';
     Object.assign(this.btn.style, {
       position: 'fixed',
-      left: '20px',
+      right: '20px',
       bottom: '170px',
       width: '64px',
       height: '64px',
