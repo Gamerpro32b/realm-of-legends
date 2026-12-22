@@ -28,7 +28,6 @@ export class InventoryUI {
       overflow: 'hidden', userSelect: 'none', flexDirection: 'column',
     });
 
-    // Header
     const header = document.createElement('div');
     Object.assign(header.style, {
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -253,7 +252,7 @@ export class InventoryUI {
     if (item.category === 'crafting') return 'crafting';
     if (item.category === 'trade') return 'trade';
     if (item.itemType === 'consumable') return 'consumables';
-    if (['sword', 'hammer', 'axe'].includes(item.category)) return 'weapons';
+    if (['sword', 'hammer', 'axe', 'shield'].includes(item.category)) return 'weapons';
     return 'misc';
   }
 
@@ -303,7 +302,6 @@ export class InventoryUI {
       `<div>HP ${st.health}/${st.maxHealth}</div>` +
       `<div>HUNGER ${st.hunger}/${st.maxHunger}</div>`;
 
-    // Slots
     this.slotGrid.innerHTML = '';
     for (const slot of EQUIPMENT_SLOTS) {
       const equippedId = this.data.equipment[slot.id];
@@ -350,14 +348,12 @@ export class InventoryUI {
       this.slotGrid.appendChild(cell);
     }
 
-    // Tabs
     for (const [id, btn] of Object.entries(this.tabButtons)) {
       const active = id === this.tab;
       btn.style.background = active ? '#70402B' : '#171817';
       btn.style.color = active ? '#f2e6c8' : '#B88A38';
     }
 
-    // Grid
     this.grid.innerHTML = '';
     const items = this._items();
     if (items.length === 0) {
@@ -430,7 +426,6 @@ export class InventoryUI {
       this.grid.appendChild(cell);
     }
 
-    // Info
     if (this.selectedId) {
       const item = getAnyItem(this.selectedId);
       if (item) {
@@ -448,7 +443,9 @@ export class InventoryUI {
         text.style.flex = '1';
 
         let detailLine = '';
-        if (item.damageMin !== undefined) {
+        if (item.category === 'shield') {
+          detailLine = `Level ${item.requiredLevel}+ • Defence ${item.defence || 0} • ${item.buyPrice} G`;
+        } else if (item.damageMin !== undefined && item.damageMax > 0) {
           detailLine = `Level ${item.requiredLevel}+ • Damage ${item.damageMin}–${item.damageMax} • ${item.buyPrice} G`;
         } else if (item.hunger !== undefined) {
           detailLine = `Hunger +${item.hunger} • Health +${item.health || 0} • ${item.buyPrice} G`;
@@ -473,12 +470,12 @@ export class InventoryUI {
     const selItem = this.selectedId ? getAnyItem(this.selectedId) : null;
     const inInv = selItem && this.data.inventory.includes(selItem.id);
     const isEq = selItem && this.data.isEquipped(selItem.id);
-    const isWeapon = selItem && ['sword', 'hammer', 'axe'].includes(selItem.category);
+    const isEquipable = selItem && ['sword', 'hammer', 'axe', 'shield'].includes(selItem.category);
 
     this.useBtn.disabled = !inInv || !selItem.usable;
     this.useBtn.style.opacity = (!inInv || !selItem.usable) ? '0.4' : '1';
-    this.plusBtn.disabled = !inInv || !isWeapon;
-    this.plusBtn.style.opacity = (!inInv || !isWeapon) ? '0.4' : '1';
+    this.plusBtn.disabled = !inInv || !isEquipable;
+    this.plusBtn.style.opacity = (!inInv || !isEquipable) ? '0.4' : '1';
     this.minusBtn.disabled = !selItem || (!inInv && !isEq);
     this.minusBtn.style.opacity = (!selItem || (!inInv && !isEq)) ? '0.4' : '1';
     this.sellBtn.disabled = !inInv;
@@ -595,13 +592,13 @@ export class InventoryUI {
   }
 
   _actionPlus() {
-    const w = this.selectedId ? getWeapon(this.selectedId) : null;
-    if (!w) return;
-    if (!this.data.inventory.includes(w.id)) { this._showHint('Not in inventory.', '#e06060'); return; }
-    const res = this.data.equipWeapon(w.id);
+    const item = this.selectedId ? getAnyItem(this.selectedId) : null;
+    if (!item) return;
+    if (!this.data.inventory.includes(item.id)) { this._showHint('Not in inventory.', '#e06060'); return; }
+    const res = this.data.equipWeapon(item.id);
     if (res.ok) {
       this.selectedSource = 'equipment:' + res.slot;
-      this._showHint(`Equipped ${w.name}.`, '#8adf8a');
+      this._showHint(`Equipped ${item.name}.`, '#8adf8a');
     } else {
       this._showHint(res.reason || 'Cannot equip.', '#e06060');
     }
