@@ -23,13 +23,14 @@ export class PlayerData {
     this.quests = {};
     this.reputation = 0;
 
-    // Stamina tuning
+    // Stamina + combat state
     this.staminaRegenStanding = 5;
     this.staminaRegenWalking = 3;
     this.sprintDrainPerSec = 8;
     this.staminaRecoverDelay = 2.5;
     this._combatLock = 0;
     this._sprintLock = false;
+    this.isBlocking = false;
 
     this._listeners = new Set();
   }
@@ -46,25 +47,17 @@ export class PlayerData {
   get xpNext() { return Math.floor(100 * Math.pow(this.level, 1.5)); }
 
   // === STAMINA ===
-  markCombat() {
-    this._combatLock = this.staminaRecoverDelay;
-  }
-
-  canSprint() {
-    return this.stamina > 0 && !this._sprintLock;
-  }
+  markCombat() { this._combatLock = this.staminaRecoverDelay; }
+  canSprint() { return this.stamina > 0 && !this._sprintLock; }
 
   tickStamina(delta, mode) {
-    // mode: 'standing' | 'walking' | 'sprinting' | 'combat'
     if (this._combatLock > 0) {
       this._combatLock -= delta;
       return;
     }
     if (mode === 'sprinting') {
       this.stamina = Math.max(0, this.stamina - this.sprintDrainPerSec * delta);
-      if (this.stamina <= 0) {
-        this._sprintLock = true;
-      }
+      if (this.stamina <= 0) this._sprintLock = true;
       return;
     }
     if (mode === 'standing' || mode === 'walking') {
@@ -187,15 +180,9 @@ export class PlayerData {
     const beforeHunger = this.hunger;
     const beforeStamina = this.stamina;
 
-    if (typeof item.hunger === 'number' && item.hunger > 0) {
-      this.hunger = Math.min(this.maxHunger, this.hunger + item.hunger);
-    }
-    if (typeof item.health === 'number' && item.health > 0) {
-      this.health = Math.min(this.maxHealth, this.health + item.health);
-    }
-    if (typeof item.stamina === 'number' && item.stamina > 0) {
-      this.stamina = Math.min(this.maxStamina, this.stamina + item.stamina);
-    }
+    if (typeof item.hunger === 'number' && item.hunger > 0) this.hunger = Math.min(this.maxHunger, this.hunger + item.hunger);
+    if (typeof item.health === 'number' && item.health > 0) this.health = Math.min(this.maxHealth, this.health + item.health);
+    if (typeof item.stamina === 'number' && item.stamina > 0) this.stamina = Math.min(this.maxStamina, this.stamina + item.stamina);
     if (item.cures === 'poison') this.poisoned = false;
     if (item.buff) {
       const existing = this.buffs.find(b => b.type === item.buff.type);
@@ -271,14 +258,18 @@ export class PlayerData {
     return { ok: true, rewards };
   }
 
-  // === EQUIP ===
+  // === EQUIP / UNEQUIP ===
   equipWeapon(weaponId) {
     const item = getWeapon(weaponId);
     if (!item) return { ok: false, reason: 'Unknown item.' };
     if (!this.inventory.includes(weaponId)) return { ok: false, reason: 'You do not own this weapon.' };
     if (this.level < item.requiredLevel) return { ok: false, reason: `Requires level ${item.requiredLevel}+.` };
-    const slot = slotForCategory(item.category);
+
+    let slot;
+    if (item.category === 'shield') slot = 'offHand';
+    else slot = slotForCategory(item.category);
     if (!slot) return { ok: false, reason: 'This item cannot be equipped.' };
+
     this.inventory.splice(this.inventory.indexOf(weaponId), 1);
     if (this.equipment[slot]) this.inventory.push(this.equipment[slot]);
     this.equipment[slot] = weaponId;
@@ -340,6 +331,9 @@ export class PlayerData {
       attackMax += mh.damageMax;
       attackSpeed = mh.attackSpeed || attackSpeed;
     }
+
+    const off = this.equipment.offHand ? getWeapon(this.equipment.offHand) : null;
+    if (off && off.defence) defence += off.defence;
 
     const atkBuff = this.buffValue('attack');
     const strBuff = this.buffValue('strength');

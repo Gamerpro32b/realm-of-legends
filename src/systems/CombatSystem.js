@@ -14,11 +14,14 @@ export class CombatSystem {
 
     this.attackRange = 2.4;
     this.staminaPerAttack = 5;
+    this.staminaPerBlockTick = 1.5;
+    this.blockDamageReduction = 0.6;
 
-    this._buildButton();
+    this._buildAttackButton();
+    this._buildBlockButton();
   }
 
-  _buildButton() {
+  _buildAttackButton() {
     this.btn = document.createElement('button');
     this.btn.id = 'attack-button';
     this.btn.textContent = '⚔';
@@ -44,6 +47,41 @@ export class CombatSystem {
     document.body.appendChild(this.btn);
   }
 
+  _buildBlockButton() {
+    this.blockBtn = document.createElement('button');
+    this.blockBtn.id = 'block-button';
+    this.blockBtn.textContent = '🛡';
+    Object.assign(this.blockBtn.style, {
+      position: 'fixed',
+      right: '100px',
+      bottom: '170px',
+      width: '56px',
+      height: '56px',
+      borderRadius: '50%',
+      background: 'radial-gradient(circle at 30% 30%, #5a8ad9, #2a4a8a)',
+      border: '3px solid #ffe4b5',
+      color: '#fff',
+      fontSize: '22px',
+      lineHeight: '50px',
+      textAlign: 'center',
+      cursor: 'pointer',
+      zIndex: '1050',
+      boxShadow: '0 0 12px rgba(0,0,0,0.6)',
+      touchAction: 'manipulation',
+    });
+
+    // press-and-hold
+    const start = (e) => { e.preventDefault(); this.startBlock(); };
+    const end   = (e) => { e.preventDefault(); this.endBlock(); };
+    this.blockBtn.addEventListener('touchstart', start, { passive: false });
+    this.blockBtn.addEventListener('touchend', end, { passive: false });
+    this.blockBtn.addEventListener('mousedown', start);
+    this.blockBtn.addEventListener('mouseup', end);
+    this.blockBtn.addEventListener('mouseleave', end);
+
+    document.body.appendChild(this.blockBtn);
+  }
+
   _weaponCategory() {
     const id = this.data.equipment.mainHand;
     if (!id) return 'unarmed';
@@ -53,7 +91,25 @@ export class CombatSystem {
     return 'sword';
   }
 
+  startBlock() {
+    // Need a shield equipped
+    const off = this.data.equipment.offHand;
+    if (!off) { this._showHint('No shield equipped.', '#e06060'); return; }
+    if (this.data.stamina <= 0) { this._showHint('Too tired to block.', '#e06060'); return; }
+    this.data.isBlocking = true;
+    this.player.playOneShot('Sword block', 999); // hold pose until endBlock
+    this.blockBtn.style.boxShadow = '0 0 20px #6ab8ff';
+  }
+
+  endBlock() {
+    this.data.isBlocking = false;
+    this.blockBtn.style.boxShadow = '0 0 12px rgba(0,0,0,0.6)';
+    // return to idle
+    this.player._oneShotTimer = 0.01;
+  }
+
   tryAttack() {
+    if (this.data.isBlocking) return;
     if (this._cooldown > 0) return;
     if (this.data.stamina < this.staminaPerAttack) {
       this._showHint('Not enough stamina.', '#e06060');
@@ -105,28 +161,30 @@ export class CombatSystem {
       hit++;
     }
 
-    if (hit > 0) {
-      this._showHint(`Hit! ${dmg} damage.`, '#8adf8a');
-    } else {
-      this._showHint('Swing!', '#b89a6a');
+    if (hit > 0) this._showHint(`Hit! ${dmg} damage.`, '#8adf8a');
+    else this._showHint('Swing!', '#b89a6a');
+  }
+
+  /** Called by an enemy when it hits the player. Returns damage after block reduction. */
+  incomingDamage(amount) {
+    if (this.data.isBlocking) {
+      const def = this.data.stats.defence || 0;
+      const reduced = Math.max(1, Math.round(amount * this.blockDamageReduction) - Math.floor(def * 0.5));
+      this._showHint(`Blocked! ${reduced} damage.`, '#6ab8ff');
+      return { damage: reduced, blocked: true };
     }
+    return { damage: amount, blocked: false };
   }
 
   _showDamageNumber(dmg) {
     const el = document.createElement('div');
     el.textContent = '-' + dmg;
     Object.assign(el.style, {
-      position: 'fixed',
-      left: '50%', top: '40%',
+      position: 'fixed', left: '50%', top: '40%',
       transform: 'translate(-50%, -50%)',
-      color: '#ffcc44',
-      fontFamily: 'Georgia, serif',
-      fontSize: '22px',
-      fontWeight: 'bold',
-      textShadow: '0 0 6px #000, 0 0 12px #ff8800',
-      pointerEvents: 'none',
-      zIndex: '1500',
-      opacity: '1',
+      color: '#ffcc44', fontFamily: 'Georgia, serif', fontSize: '22px',
+      fontWeight: 'bold', textShadow: '0 0 6px #000, 0 0 12px #ff8800',
+      pointerEvents: 'none', zIndex: '1500', opacity: '1',
       transition: 'opacity 0.6s ease-out, transform 0.6s ease-out',
     });
     document.body.appendChild(el);
@@ -143,21 +201,12 @@ export class CombatSystem {
     if (!this.hintEl) {
       this.hintEl = document.createElement('div');
       Object.assign(this.hintEl.style, {
-        position: 'fixed',
-        left: '50%',
-        bottom: '120px',
-        transform: 'translateX(-50%)',
-        padding: '6px 14px',
-        background: 'rgba(0,0,0,0.75)',
-        border: '1px solid #B88A38',
-        borderRadius: '6px',
-        color: '#e9c76a',
-        fontFamily: 'Georgia, serif',
-        fontSize: '13px',
-        zIndex: '1051',
-        pointerEvents: 'none',
-        opacity: '0',
-        transition: 'opacity 0.15s',
+        position: 'fixed', left: '50%', bottom: '120px',
+        transform: 'translateX(-50%)', padding: '6px 14px',
+        background: 'rgba(0,0,0,0.75)', border: '1px solid #B88A38',
+        borderRadius: '6px', color: '#e9c76a', fontFamily: 'Georgia, serif',
+        fontSize: '13px', zIndex: '1051', pointerEvents: 'none',
+        opacity: '0', transition: 'opacity 0.15s',
       });
       document.body.appendChild(this.hintEl);
     }
@@ -171,6 +220,16 @@ export class CombatSystem {
     if (this._hintTimer > 0) {
       this._hintTimer -= delta;
       if (this._hintTimer <= 0 && this.hintEl) this.hintEl.style.opacity = '0';
+    }
+
+    // Draining stamina while blocking
+    if (this.data.isBlocking) {
+      this.data.stamina = Math.max(0, this.data.stamina - this.staminaPerBlockTick * delta);
+      this.data.markCombat();
+      if (this.data.stamina <= 0) {
+        this.endBlock();
+        this._showHint('Guard broken!', '#e06060');
+      }
     }
 
     if (this._pendingHit) {
