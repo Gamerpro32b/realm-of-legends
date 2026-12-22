@@ -1,104 +1,141 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+/**
+ * WeaponAttachment — loads real GLB weapon models and attaches them to the
+ * player's right hand (mainHand) or left hand (offHand/shield) bones.
+ * Loads only the currently equipped weapon; disposes previous model on swap.
+ */
+
+// Per-weapon grip config. Adjust after testing if a weapon looks off.
+// position: [x, y, z] in hand-bone local space
+// rotation: [x, y, z] in radians
+// scale: uniform scalar
+const GRIP_CONFIG = {
+  sword_long:  { position: [0, 0.02, 0], rotation: [Math.PI / 2, 0, 0],       scale: 1.0 },
+  axe_battle:  { position: [0, 0.02, 0], rotation: [Math.PI / 2, 0, 0],       scale: 1.0 },
+  hammer_war:  { position: [0, 0.02, 0], rotation: [Math.PI / 2, 0, 0],       scale: 1.0 },
+  shield_round:{ position: [0, 0, 0],    rotation: [0, Math.PI / 2, 0],       scale: 1.0 },
+};
+
+// Maps weapon ID prefix → GLB filename
+function modelForWeapon(id) {
+  if (!id) return null;
+  if (id.startsWith('sword_'))  return 'sword_long';
+  if (id.startsWith('axe_'))    return 'axe_battle';
+  if (id.startsWith('hammer_')) return 'hammer_war';
+  if (id.startsWith('shield_')) return 'shield_round';
+  return null;
+}
 
 export class WeaponAttachment {
   constructor(playerSystem, playerData) {
     this.player = playerSystem;
     this.data = playerData;
-    this.currentId = null;
-    this.mesh = null;
-    
+
+    this.loader = new GLTFLoader();
+    this.loader.setMeshoptDecoder(MeshoptDecoder);
+
+    this._cache = new Map();     // modelKey → { group, config }
+    this.currentMainId = null;
+    this.currentOffId = null;
+    this.mainMesh = null;
+    this.offMesh = null;
+    this._loadingMain = false;
+    this._loadingOff = false;
+
     this.data.onChange(() => this.refresh());
     this.refresh();
   }
-  
+
   refresh() {
-    const equipped = this.data.equipment.mainHand || null;
-    if (equipped === this.currentId) {
-      this._attachIfNeeded();
+    this._sync('mainHand', this.data.equipment.mainHand, 'main');
+    this._sync('offHand',  this.data.equipment.offHand,  'off');
+  }
+
+  _sync(slot, equippedId, which) {
+    const currentField = which === 'main' ? 'currentMainId' : 'currentOffId';
+    if (equippedId === this[currentField]) {
+      this._attachIfNeeded(which);
       return;
     }
-    this.currentId = equipped;
-    this._removeMesh();
-    if (equipped) {
-      this.mesh = this._buildWeapon(equipped);
-      this._attachIfNeeded();
+    this[currentField] = equippedId;
+    this._removeMesh(which);
+    if (equippedId) {
+      const key = modelForWeapon(equippedId);
+      if (key) this._loadAndAttach(key, which);
     }
   }
-  
-  _attachIfNeeded() {
-    if (!this.mesh) return;
-    if (!this.player.rightHand) return;
-    if (this.mesh.parent === this.player.rightHand) return;
-    
-    this.player.rightHand.add(this.mesh);
-    this.mesh.position.set(0, 0.02, 0);
-    this.mesh.rotation.set(Math.PI / 2, 0, 0);
-    this.mesh.scale.setScalar(1);
-    console.log('[WeaponAttachment] Attached', this.currentId, 'to right hand');
+
+  async _loadAndAttach(modelKey, which) {
+    const flag = which === 'main' ? '_loadingMain' : '_loadingOff';
+    if (this[flag]) return;
+    this[flag] = true;
+
+    try {
+      let entry = this._cache.get(modelKey);
+      if (!entry) {
+        const gltf = await this.loader.loadAsync(`/assets/weapons/models/${modelKey}.glb`);
+        const config = GRIP_CONFIG[modelKey] || GRIP_CONFIG.sword_long;
+        gltf.scene.traverse((o) => {
+          if (o.isMesh) {
+            o.castShadow = true;
+            o.receiveShadow = false;
+            o.frustumCulled = false;
+          }
+        });
+        entry = { prototype: gltf.scene, config };
+        this._cache.set(modelKey, entry);
+      }
+
+      // If the equip changed while loading, bail out
+      const currentId = which === 'main' ? this.currentMainId : this.currentOffId;
+      if (modelForWeapon(currentId) !== modelKey) return;
+
+      const clone = entry.prototype.clone(true);
+      const cfg = entry.config;
+      clone.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
+      clone.rotation.set(cfg.rotation[0], cfg.rotation[1], cfg.rotation[2]);
+      clone.scale.setScalar(cfg.scale);
+
+      if (which === 'main') this.mainMesh = clone;
+      else this.offMesh = clone;
+
+      this._attachIfNeeded(which);
+      console.log('[WeaponAttachment] Loaded', modelKey, 'for', which);
+    } catch (err) {
+      console.error('[WeaponAttachment] Failed to load', modelKey, err);
+    } finally {
+      this[flag] = false;
+    }
   }
-  
-  _removeMesh() {
-    if (!this.mesh) return;
-    if (this.mesh.parent) this.mesh.parent.remove(this.mesh);
-    this.mesh.traverse(o => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) o.material.dispose();
-    });
-    this.mesh = null;
+
+  _attachIfNeeded(which) {
+    const mesh = which === 'main' ? this.mainMesh : this.offMesh;
+    const bone = which === 'main' ? this.player.rightHand : this.player.leftHand;
+    if (!mesh || !bone) return;
+    if (mesh.parent === bone) return;
+
+    if (mesh.parent) mesh.parent.remove(mesh);
+    bone.add(mesh);
+    console.log('[WeaponAttachment] Attached', which, 'to hand bone');
   }
-  
-  _buildWeapon(id) {
-    if (id.startsWith('hammer_')) return this._makeHammer();
-    if (id.startsWith('axe_')) return this._makeAxe();
-    return this._makeSword();
+
+  _removeMesh(which) {
+    const mesh = which === 'main' ? this.mainMesh : this.offMesh;
+    if (!mesh) return;
+    if (mesh.parent) mesh.parent.remove(mesh);
+    if (which === 'main') this.mainMesh = null;
+    else this.offMesh = null;
   }
-  
-  _metalMat() { return new THREE.MeshStandardMaterial({ color: 0xc0c0c0, metalness: 0.8, roughness: 0.4 }); }
-  _woodMat() { return new THREE.MeshStandardMaterial({ color: 0x4a2f18, roughness: 0.9 }); }
-  
-  _makeSword() {
-    const g = new THREE.Group();
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.1, 0.02), this._metalMat());
-    blade.position.y = 0.65;
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.05), this._metalMat());
-    guard.position.y = 0.1;
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.22, 8), this._woodMat());
-    grip.position.y = 0;
-    g.add(blade, guard, grip);
-    return g;
-  }
-  
-  _makeHammer() {
-    const g = new THREE.Group();
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.9, 8), this._woodMat());
-    handle.position.y = 0.45;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.2), this._metalMat());
-    head.position.y = 0.95;
-    g.add(handle, head);
-    return g;
-  }
-  
-  _makeAxe() {
-    const g = new THREE.Group();
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.95, 8), this._woodMat());
-    handle.position.y = 0.48;
-    const shape = new THREE.Shape();
-    shape.moveTo(0.0, 0.0);
-    shape.lineTo(0.3, 0.14);
-    shape.lineTo(0.3, -0.14);
-    shape.lineTo(0.0, -0.05);
-    shape.closePath();
-    const bladeGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.025, bevelEnabled: false });
-    const blade = new THREE.Mesh(bladeGeo, this._metalMat());
-    blade.position.set(0.02, 0.85, -0.01);
-    blade.rotation.z = -Math.PI / 2;
-    g.add(handle, blade);
-    return g;
-  }
-  
+
   update() {
-    if (this.mesh && this.mesh.parent !== this.player.rightHand && this.player.rightHand) {
-      this._attachIfNeeded();
+    if (this.mainMesh && this.player.rightHand && this.mainMesh.parent !== this.player.rightHand) {
+      this._attachIfNeeded('main');
+    }
+    if (this.offMesh && this.player.leftHand && this.offMesh.parent !== this.player.leftHand) {
+      this._attachIfNeeded('off');
     }
   }
 }
