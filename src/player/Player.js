@@ -2,28 +2,24 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-/**
- * PlayerSystem — camera-relative movement with simple circle collisions.
- * Loads a meshopt-compressed GLB (decoder required).
- */
 export class PlayerSystem {
   constructor(game, terrainSystem, cameraSystem, collisionsSystem, options = {}) {
     this.game = game;
     this.terrain = terrainSystem;
     this.cameraSystem = cameraSystem;
     this.collisions = collisionsSystem;
-
+    
     this.modelPath = options.modelPath ?? '/models/player.glb';
-
-    this.walkSpeed   = options.walkSpeed   ?? 3;
-    this.jogSpeed    = options.jogSpeed    ?? 5;
+    
+    this.walkSpeed = options.walkSpeed ?? 3;
+    this.jogSpeed = options.jogSpeed ?? 5;
     this.sprintSpeed = options.sprintSpeed ?? 8;
-    this.turnSpeed   = options.turnSpeed   ?? 10;
+    this.turnSpeed = options.turnSpeed ?? 10;
     this.playerRadius = options.playerRadius ?? 0.5;
-
+    
     this.loader = new GLTFLoader();
-    this.loader.setMeshoptDecoder(MeshoptDecoder);   // ← THE FIX
-
+    this.loader.setMeshoptDecoder(MeshoptDecoder);
+    
     this.model = null;
     this.mixer = null;
     this.animations = [];
@@ -31,20 +27,25 @@ export class PlayerSystem {
     this.anim = { idle: null, walk: null, jog: null, sprint: null };
     this.currentAction = null;
     this.currentActionName = '';
-
+    
     this.position = new THREE.Vector3(0, 0, 0);
     this.rotationY = 0;
     this.input = { x: 0, y: 0, run: false };
-
-    // Reusable vectors — no per-frame allocations
+    
+    // Bone references for attachment
+    this.rightHand = null;
+    this.leftHand = null;
+    this.weaponMesh = null;
+    this.shieldMesh = null;
+    
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._moveDir = new THREE.Vector3();
-
+    
     this._placeholder = null;
     this._loadModel();
   }
-
+  
   async _loadModel() {
     try {
       const gltf = await this.loader.loadAsync(this.modelPath);
@@ -53,26 +54,26 @@ export class PlayerSystem {
         if (o.isMesh) {
           o.castShadow = true;
           o.receiveShadow = true;
-          o.frustumCulled = false;   // skinned meshes can vanish if culling errs
+          o.frustumCulled = false;
+        }
+        if (o.isBone) {
+          if (o.name === 'mixamorig:RightHand') this.rightHand = o;
+          if (o.name === 'mixamorig:LeftHand') this.leftHand = o;
         }
       });
       this.game.scene.add(this.model);
-      console.log('[PlayerSystem] Model loaded:', this.modelPath);
-
+      console.log('[PlayerSystem] Model loaded:', this.modelPath, '| bones:', !!this.rightHand, !!this.leftHand);
+      
       if (gltf.animations && gltf.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(this.model);
         this.animations = gltf.animations;
         this.animations.forEach((clip) => {
           this.actions[clip.name] = this.mixer.clipAction(clip);
         });
-        console.log('[PlayerSystem] Animations:', this.animations.map((a) => a.name));
-
-        // Cache animation names once — no _findAnimation() per frame
-        this.anim.idle   = this._findAnimation('idle')   || this.animations[0].name;
-        this.anim.walk   = this._findAnimation('walk');
-        this.anim.jog    = this._findAnimation('jog');
+        this.anim.idle = this._findAnimation('idle') || this.animations[0].name;
+        this.anim.walk = this._findAnimation('walk');
+        this.anim.jog = this._findAnimation('jog');
         this.anim.sprint = this._findAnimation('sprint') || this._findAnimation('run');
-
         this._playAnimation(this.anim.idle);
       }
     } catch (err) {
@@ -80,13 +81,13 @@ export class PlayerSystem {
       this._createPlaceholder();
     }
   }
-
+  
   _findAnimation(keyword) {
     const lower = keyword.toLowerCase();
     const found = this.animations.find((a) => a.name.toLowerCase().includes(lower));
     return found ? found.name : null;
   }
-
+  
   _createPlaceholder() {
     const geo = new THREE.CapsuleGeometry(0.5, 1.5, 8, 16);
     const mat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b });
@@ -94,7 +95,7 @@ export class PlayerSystem {
     this._placeholder.castShadow = true;
     this.game.scene.add(this._placeholder);
   }
-
+  
   _playAnimation(name) {
     if (!name || !this.actions[name] || this.currentActionName === name) return;
     if (this.currentAction) this.currentAction.fadeOut(0.15);
@@ -102,7 +103,7 @@ export class PlayerSystem {
     this.currentAction = this.actions[name];
     this.currentActionName = name;
   }
-
+  
   _chooseLocomotionAnimation(ratio) {
     const a = this.anim;
     if (ratio < 0.1) return a.idle;
@@ -110,74 +111,66 @@ export class PlayerSystem {
     if (ratio < 0.8) return a.jog || a.walk || a.idle;
     return a.sprint || a.jog || a.walk || a.idle;
   }
-
+  
   update(delta) {
     const x = this.input.x;
     const y = this.input.y;
     const mag = Math.hypot(x, y);
     const isMoving = mag > 0.1;
-
+    
     let newX = this.position.x;
     let newZ = this.position.z;
-
+    
     if (isMoving) {
       const nx = x / Math.max(mag, 1);
       const ny = y / Math.max(mag, 1);
-
       const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
       this._forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
       this._right.set(Math.cos(yaw), 0, -Math.sin(yaw));
-
       this._moveDir.set(0, 0, 0);
       this._moveDir.addScaledVector(this._forward, ny);
       this._moveDir.addScaledVector(this._right, nx);
-
       if (this._moveDir.lengthSq() > 0.0001) {
         this._moveDir.normalize();
-
         const targetAngle = Math.atan2(this._moveDir.x, this._moveDir.z);
         let diff = targetAngle - this.rotationY;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.rotationY += diff * Math.min(1, this.turnSpeed * delta);
-
         let speed;
         if (mag < 0.5) speed = this.walkSpeed;
         else if (this.input.run) speed = this.sprintSpeed;
         else speed = this.jogSpeed;
         speed *= Math.min(1, mag);
-
         newX += this._moveDir.x * speed * delta;
         newZ += this._moveDir.z * speed * delta;
       }
     }
-
+    
     if (this.collisions) {
       const resolved = this.collisions.resolve(
-        this.position.x, this.position.z,
-        newX, newZ,
-        this.playerRadius
+        this.position.x, this.position.z, newX, newZ, this.playerRadius
       );
       newX = resolved.x;
       newZ = resolved.z;
     }
-
+    
     this.position.x = newX;
     this.position.z = newZ;
     this.position.y = this.terrain.heightAt(newX, newZ);
-
+    
     if (this.mixer) {
       const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
       this._playAnimation(this._chooseLocomotionAnimation(ratio));
     }
-
+    
     if (this.model) {
       this.model.position.copy(this.position);
       this.model.rotation.y = this.rotationY;
     } else if (this._placeholder) {
       this._placeholder.position.set(this.position.x, this.position.y + 1.25, this.position.z);
     }
-
+    
     if (this.mixer) this.mixer.update(delta);
   }
 }

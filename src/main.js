@@ -28,6 +28,8 @@ import { FoodMarketUI } from './ui/FoodMarketUI.js';
 import { AlchemistUI } from './ui/AlchemistUI.js';
 import { ElderHallUI } from './ui/ElderHallUI.js';
 import { InventoryUI } from './ui/InventoryUI.js';
+import { TrainingDummy } from './world/TrainingDummy.js';
+import { CombatSystem } from './systems/CombatSystem.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -205,9 +207,17 @@ game.addSystem(chunkManager);
 const joystick = new VirtualJoystick();
 game.addSystem(joystick);
 
+const trainingDummy = new TrainingDummy(game, terrainSystem, 10, 6);
+const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy]);
+window.__dummy = trainingDummy;
+window.__combat = combatSystem;
+
 const wireSystem = {
   update(delta) {
     playerData.tickBuffs(delta);
+    trainingDummy.update(delta);
+    combatSystem.update(delta);
+
     if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open || elderHallUI.open) {
       playerSystem.input.x = 0;
       playerSystem.input.y = 0;
@@ -286,6 +296,7 @@ const debugSystem = {
       `gold: ${playerData.gold}  level: ${playerData.level}  hp: ${playerData.health}/${playerData.maxHealth}  hunger: ${playerData.hunger}/${playerData.maxHunger}  sta: ${playerData.stamina}/${playerData.maxStamina}\n` +
       `buffs: ${playerData.buffs.map(b => b.type + '+' + b.value + '(' + Math.ceil(b.remainingSec) + 's)').join(' ') || 'none'}\n` +
       `inv: ${playerData.inventory.length} items\n` +
+      `dummy hp: ${trainingDummy.hp}/${trainingDummy.maxHp}${trainingDummy.alive ? '' : ' (dead)'}\n` +
       `obstacles: ${collisionsSystem.obstacles.length}\n` +
       `<span style="color:#0ff">cached: ${cachedCount}</span>`;
   },
