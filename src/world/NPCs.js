@@ -66,7 +66,7 @@ export class NPCSystem {
     this.talkBtn.id = 'talk-button';
     this.talkBtn.innerHTML = '💬';
     Object.assign(this.talkBtn.style, {
-      position: 'fixed', right: '20px', bottom: '170px',
+      position: 'fixed', right: '20px', bottom: '250px',
       width: '64px', height: '64px', borderRadius: '50%',
       background: 'radial-gradient(circle at 30% 30%, #66d966, #2a8a2a)',
       border: '3px solid #ffe4b5', color: '#fff', fontSize: '28px',
