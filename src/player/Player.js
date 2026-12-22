@@ -28,6 +28,10 @@ export class PlayerSystem {
     this.currentAction = null;
     this.currentActionName = '';
 
+    // One-shot action state (attack, block, etc.)
+    this._oneShotName = null;
+    this._oneShotTimer = 0;
+
     this.position = new THREE.Vector3(0, 0, 0);
     this.rotationY = 0;
     this.input = { x: 0, y: 0, run: false };
@@ -61,7 +65,9 @@ export class PlayerSystem {
         }
       });
       this.game.scene.add(this.model);
-      console.log('[PlayerSystem] Model loaded:', this.modelPath, '| bones:', !!this.rightHand, !!this.leftHand);
+      console.log('[PlayerSystem] Model loaded:', this.modelPath,
+        '| bones:', !!this.rightHand, !!this.leftHand,
+        '| anims:', gltf.animations.length);
 
       if (gltf.animations && gltf.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(this.model);
@@ -70,8 +76,8 @@ export class PlayerSystem {
           this.actions[clip.name] = this.mixer.clipAction(clip);
         });
         this.anim.idle   = this._findAnimation('idle')   || this.animations[0].name;
-        this.anim.walk   = this._findAnimation('walk');
-        this.anim.jog    = this._findAnimation('jog');
+        this.anim.walk   = this._findAnimation('walk')   || this._findAnimation('walking');
+        this.anim.jog    = this._findAnimation('jog')    || this._findAnimation('run');
         this.anim.sprint = this._findAnimation('sprint') || this._findAnimation('run');
         this._playAnimation(this.anim.idle);
       }
@@ -103,6 +109,27 @@ export class PlayerSystem {
     this.currentActionName = name;
   }
 
+  /** Play a one-shot animation (e.g. Sword slash 1) and return to locomotion when done. */
+  playOneShot(name, durationSec = 0.6) {
+    if (!name || !this.actions[name]) {
+      // fallback: try fuzzy match
+      const found = this._findAnimation(name);
+      if (!found) return false;
+      name = found;
+    }
+    if (this.currentAction) this.currentAction.fadeOut(0.1);
+    const action = this.actions[name];
+    action.reset();
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.fadeIn(0.08).play();
+    this.currentAction = action;
+    this.currentActionName = name;
+    this._oneShotName = name;
+    this._oneShotTimer = durationSec;
+    return true;
+  }
+
   _chooseLocomotionAnimation(ratio) {
     const a = this.anim;
     if (ratio < 0.1) return a.idle;
@@ -121,6 +148,14 @@ export class PlayerSystem {
     let newZ = this.position.z;
     let moveMode = isMoving ? 'walking' : 'standing';
     let isSprinting = false;
+
+    // Update one-shot timer
+    if (this._oneShotTimer > 0) {
+      this._oneShotTimer -= delta;
+      if (this._oneShotTimer <= 0) {
+        this._oneShotName = null;
+      }
+    }
 
     if (isMoving) {
       const nx = x / Math.max(mag, 1);
@@ -175,8 +210,11 @@ export class PlayerSystem {
     }
 
     if (this.mixer) {
-      const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
-      this._playAnimation(this._chooseLocomotionAnimation(ratio));
+      // While one-shot is playing, don't override with locomotion
+      if (this._oneShotTimer <= 0) {
+        const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
+        this._playAnimation(this._chooseLocomotionAnimation(ratio));
+      }
     }
 
     if (this.model) {
