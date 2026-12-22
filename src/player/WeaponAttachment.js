@@ -2,14 +2,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-// Grip config: scale 180 matches the reference look (blade reaching from hand to knee).
-// The weapon GLB origin already sits at the grip (verified from Grip node at y≈0).
-// tilt keeps the blade pointing forward with a slight upward angle.
+// Per-weapon grip config. Shields are NOT rendered in hand (functional only).
 const GRIP_CONFIG = {
   sword_long: { scale: 180, tilt: 0.35 },
   axe_battle: { scale: 180, tilt: 0.30 },
   hammer_war: { scale: 180, tilt: 0.30 },
-  shield_round: { scale: 180, tilt: 0.00 },
 };
 
 function modelForWeapon(id) {
@@ -17,7 +14,6 @@ function modelForWeapon(id) {
   if (id.startsWith('sword_')) return 'sword_long';
   if (id.startsWith('axe_')) return 'axe_battle';
   if (id.startsWith('hammer_')) return 'hammer_war';
-  if (id.startsWith('shield_')) return 'shield_round';
   return null;
 }
 
@@ -48,10 +44,12 @@ export class WeaponAttachment {
   
   refresh() {
     this._sync(this.data.equipment.mainHand, 'main');
+    // Off hand (shields) intentionally NOT rendered — functional only
     this._sync(this.data.equipment.offHand, 'off');
   }
   
   _sync(equippedId, which) {
+    if (which === 'off') return; // shields not rendered
     const currentField = which === 'main' ? 'currentMainId' : 'currentOffId';
     if (equippedId === this[currentField]) { this._attachIfNeeded(which); return; }
     this[currentField] = equippedId;
@@ -151,9 +149,6 @@ export class WeaponAttachment {
       if (this.mainMesh.parent !== this.player.rightHand) this._attachIfNeeded('main');
       this._aim('main');
     }
-    if (this.offMesh && this.player.leftHand) {
-      if (this.offMesh.parent !== this.player.leftHand) this._attachIfNeeded('off');
-      this._aim('off');
-    }
+    // No off-hand update — shields not rendered
   }
 }
