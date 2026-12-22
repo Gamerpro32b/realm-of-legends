@@ -24,12 +24,13 @@ const SHOP_DEFS = [
 ];
 
 export class NPCSystem {
-  constructor(game, terrainSystem, collisionsSystem, villageSystem, shopUI = null) {
+  constructor(game, terrainSystem, collisionsSystem, villageSystem, shopUI = null, traderUI = null) {
     this.game = game;
     this.terrain = terrainSystem;
     this.collisions = collisionsSystem;
     this.village = villageSystem;
     this.shopUI = shopUI;
+    this.traderUI = traderUI;
 
     this.npcs = [];
     this._player = null;
@@ -285,7 +286,7 @@ export class NPCSystem {
   }
 
   _endDialog() {
-    const wasBlacksmith = this._currentNpc && this._currentNpc.def.id === 'blacksmith';
+    const npcId = this._currentNpc ? this._currentNpc.def.id : null;
 
     this._inDialog = false;
     this._currentNpc = null;
@@ -294,8 +295,10 @@ export class NPCSystem {
     this.vignette.style.display = 'none';
     if (this._camera && this._camera.release) this._camera.release();
 
-    if (wasBlacksmith && this.shopUI && this.shopUI.show) {
+    if (npcId === 'blacksmith' && this.shopUI && this.shopUI.show) {
       this.shopUI.show();
+    } else if (npcId === 'trader' && this.traderUI && this.traderUI.show) {
+      this.traderUI.show();
     }
   }
 

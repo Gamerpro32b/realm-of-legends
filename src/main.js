@@ -23,6 +23,7 @@ import { LoadingScreen } from './ui/LoadingScreen.js';
 import { SaveManager } from './systems/SaveManager.js';
 import { PlayerData } from './systems/PlayerData.js';
 import { ShopUI } from './ui/ShopUI.js';
+import { TraderUI } from './ui/TraderUI.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -135,8 +136,10 @@ const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisi
 game.addSystem(playerSystem);
 
 const shopUI = new ShopUI(game, playerData);
+const traderUI = new TraderUI(game, playerData);
 const inventoryUI = new InventoryUI(game, playerData);
 window.__shopUI = shopUI;
+window.__traderUI = traderUI;
 window.__inventoryUI = inventoryUI;
 
 let villageSystem = null;
@@ -197,7 +200,7 @@ Object.assign(bagBtn.style, {
   touchAction: 'manipulation',
 });
 bagBtn.addEventListener('click', () => {
-  if (shopUI.open) return;
+  if (shopUI.open || traderUI.open) return;
   inventoryUI.toggle();
 });
 document.body.appendChild(bagBtn);
@@ -216,6 +219,7 @@ const chunkManager = new ChunkManager(game, {
 chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   if (inventoryUI.open) inventoryUI.close();
   if (shopUI.open) shopUI.close();
+  if (traderUI.open) traderUI.close();
 
   loading.show(
     `Entering ${nextZone.name}`,
@@ -256,7 +260,7 @@ game.addSystem(joystick);
 
 const wireSystem = {
   update() {
-    if (shopUI.open || inventoryUI.open) {
+    if (shopUI.open || inventoryUI.open || traderUI.open) {
       playerSystem.input.x = 0;
       playerSystem.input.y = 0;
       return;
@@ -391,7 +395,7 @@ window.__terrain = terrainSystem;
       await villageSystem.load();
       game.addSystem(villageSystem);
 
-      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI);
+      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI);
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }
