@@ -1,5 +1,6 @@
 import { emptyEquipment, slotForCategory } from '../data/equipmentSlots.js';
 import { getWeapon } from '../data/weapons.js';
+import { getTraderItem } from '../data/traderItems.js';
 
 /**
  * PlayerData — gold, level, XP, health, stamina, skill points, inventory, equipment, computed stats.
@@ -35,7 +36,7 @@ export class PlayerData {
     return this.level * 100;
   }
 
-  // === BUY / SELL ===
+  // === BUY / SELL (weapons) ===
   buyWeapon(weapon) {
     if (!weapon) return { ok: false, reason: 'Unknown item.' };
     if (this.level < weapon.requiredLevel) return { ok: false, reason: `Requires level ${weapon.requiredLevel}+.` };
@@ -59,6 +60,35 @@ export class PlayerData {
     this.gold += weapon.sellPrice || Math.floor(weapon.buyPrice * 0.5);
     this._emit();
     return { ok: true };
+  }
+
+  // === BUY / SELL (generic — trader items and anything with buyPrice/sellPrice) ===
+  buyItem(item, qty = 1) {
+    if (!item) return { ok: false, reason: 'Unknown item.' };
+    const n = Math.max(1, Math.floor(qty));
+    const total = item.buyPrice * n;
+    if (this.gold < total) return { ok: false, reason: `Not enough gold (need ${total} G).` };
+    this.gold -= total;
+    for (let i = 0; i < n; i++) this.inventory.push(item.id);
+    this._emit();
+    return { ok: true, total };
+  }
+
+  sellItem(item, qty = 1) {
+    if (!item) return { ok: false, reason: 'Unknown item.' };
+    const n = Math.max(1, Math.floor(qty));
+    const owned = this.countInInventory(item.id);
+    if (owned < n) return { ok: false, reason: `You only own ${owned}.` };
+    for (let i = 0; i < n; i++) {
+      const idx = this.inventory.indexOf(item.id);
+      if (idx === -1) break;
+      this.inventory.splice(idx, 1);
+    }
+    const price = item.sellPrice ?? Math.floor(item.buyPrice * 0.5);
+    const total = price * n;
+    this.gold += total;
+    this._emit();
+    return { ok: true, total };
   }
 
   // === EQUIP / UNEQUIP ===
@@ -99,9 +129,15 @@ export class PlayerData {
     return { ok: true };
   }
 
-  countOf(id) {
+  // === COUNTS ===
+  countInInventory(id) {
     let n = 0;
     for (const it of this.inventory) if (it === id) n++;
+    return n;
+  }
+
+  countOf(id) {
+    let n = this.countInInventory(id);
     for (const slot of Object.keys(this.equipment)) if (this.equipment[slot] === id) n++;
     return n;
   }
