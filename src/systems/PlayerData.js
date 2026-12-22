@@ -2,14 +2,6 @@ import { emptyEquipment, slotForCategory } from '../data/equipmentSlots.js';
 import { getWeapon } from '../data/weapons.js';
 import { getAnyItem } from '../data/traderItems.js';
 
-/**
- * Progression curve:
- *   xpNext(level) = floor(100 * level^1.5)
- *   L1->2: 100, L2->3: 282, L3->4: 519, L4->5: 800, L5->6: 1118...
- * Level-up gains:
- *   maxHealth +10, attackMin +0.5, attackMax +1.0 (stored as float, rounded on display)
- *   skillPoints: +1 per level (every level from 2 onward).
- */
 export class PlayerData {
   constructor(options = {}) {
     this.gold = options.gold ?? 500;
@@ -23,13 +15,21 @@ export class PlayerData {
     this.maxStamina = options.maxStamina ?? 100;
     this.skillPoints = options.skillPoints ?? 0;
     this.skillsSpent = options.skillsSpent ?? 0;
-    this.skillLevels = options.skillLevels ?? {};  // { vitality: 0, strength: 0, endurance: 0 }
+    this.skillLevels = options.skillLevels ?? {};
     this.inventory = [];
     this.equipment = emptyEquipment();
     this.buffs = [];
     this.poisoned = false;
     this.quests = {};
     this.reputation = 0;
+
+    // Stamina tuning
+    this.staminaRegenStanding = 5;
+    this.staminaRegenWalking = 3;
+    this.sprintDrainPerSec = 8;
+    this.staminaRecoverDelay = 2.5;
+    this._combatLock = 0;
+    this._sprintLock = false;
 
     this._listeners = new Set();
   }
@@ -43,8 +43,35 @@ export class PlayerData {
     }
   }
 
-  get xpNext() {
-    return Math.floor(100 * Math.pow(this.level, 1.5));
+  get xpNext() { return Math.floor(100 * Math.pow(this.level, 1.5)); }
+
+  // === STAMINA ===
+  markCombat() {
+    this._combatLock = this.staminaRecoverDelay;
+  }
+
+  canSprint() {
+    return this.stamina > 0 && !this._sprintLock;
+  }
+
+  tickStamina(delta, mode) {
+    // mode: 'standing' | 'walking' | 'sprinting' | 'combat'
+    if (this._combatLock > 0) {
+      this._combatLock -= delta;
+      return;
+    }
+    if (mode === 'sprinting') {
+      this.stamina = Math.max(0, this.stamina - this.sprintDrainPerSec * delta);
+      if (this.stamina <= 0) {
+        this._sprintLock = true;
+      }
+      return;
+    }
+    if (mode === 'standing' || mode === 'walking') {
+      if (this._sprintLock && this.stamina > 10) this._sprintLock = false;
+      const rate = mode === 'standing' ? this.staminaRegenStanding : this.staminaRegenWalking;
+      this.stamina = Math.min(this.maxStamina, this.stamina + rate * delta);
+    }
   }
 
   // === XP / LEVEL ===
@@ -64,13 +91,12 @@ export class PlayerData {
   _applyLevelUp() {
     this.level += 1;
     this.skillPoints += 1;
-    // Stat growth: +10 maxHP, +0.5 attackMin, +1.0 attackMax
     this.maxHealth += 10;
     this.health = this.maxHealth;
     this.stamina = this.maxStamina;
   }
 
-  // === SKILLS (simple foundation) ===
+  // === SKILLS ===
   static SKILLS = {
     vitality:  { name: 'Vitality',  desc: '+8 max health per point.',  perPoint: { maxHealth: 8 } },
     strength:  { name: 'Strength',  desc: '+1 attack damage per point.', perPoint: { attackMin: 1, attackMax: 1 } },
@@ -81,10 +107,8 @@ export class PlayerData {
     const def = PlayerData.SKILLS[skillKey];
     if (!def) return { ok: false, reason: 'Unknown skill.' };
     if (this.skillPoints <= 0) return { ok: false, reason: 'No skill points available.' };
-
     const cur = this.skillLevels[skillKey] || 0;
-    const maxPerSkill = 10;
-    if (cur >= maxPerSkill) return { ok: false, reason: 'Skill already at maximum.' };
+    if (cur >= 10) return { ok: false, reason: 'Skill already at maximum.' };
 
     this.skillPoints -= 1;
     this.skillsSpent += 1;
@@ -247,7 +271,7 @@ export class PlayerData {
     return { ok: true, rewards };
   }
 
-  // === EQUIP / UNEQUIP ===
+  // === EQUIP ===
   equipWeapon(weaponId) {
     const item = getWeapon(weaponId);
     if (!item) return { ok: false, reason: 'Unknown item.' };
@@ -302,17 +326,14 @@ export class PlayerData {
     let attackSpeed = 1.0;
     let defence = 0;
 
-    // Level bonus: +0.5 attackMin, +1.0 attackMax per level above 1
     const lvlUp = Math.max(0, this.level - 1);
     attackMin += lvlUp * 0.5;
     attackMax += lvlUp * 1.0;
 
-    // Skill: strength adds +1 per point to both min and max
     const strPoints = this.skillLevels.strength || 0;
     attackMin += strPoints;
     attackMax += strPoints;
 
-    // Weapon bonus
     const mh = this.equipment.mainHand ? getWeapon(this.equipment.mainHand) : null;
     if (mh) {
       attackMin += mh.damageMin;
@@ -320,7 +341,6 @@ export class PlayerData {
       attackSpeed = mh.attackSpeed || attackSpeed;
     }
 
-    // Buffs
     const atkBuff = this.buffValue('attack');
     const strBuff = this.buffValue('strength');
     const defBuff = this.buffValue('defence');

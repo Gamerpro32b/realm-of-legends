@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { getWeapon } from '../data/weapons.js';
 
 export class CombatSystem {
   constructor(game, playerSystem, playerData, dummies = []) {
@@ -16,9 +15,6 @@ export class CombatSystem {
 
     this.attackRange = 2.2;
     this.staminaPerAttack = 5;
-
-    this._baseArmX = 0;
-    this._hasCapturedArm = false;
 
     this._buildButton();
   }
@@ -67,21 +63,18 @@ export class CombatSystem {
 
     const st = this.data.stats;
     const cat = this._weaponCategory();
-
-    // Damage — base range from PlayerData.stats (includes level + strength + weapon + buffs)
     const dmg = Math.round(st.attackMin + Math.random() * (st.attackMax - st.attackMin));
 
     this.data.stamina = Math.max(0, this.data.stamina - this.staminaPerAttack);
+    this.data.markCombat();
     this.data._emit();
 
-    // Timing — heavier weapons are slower
     const weaponSpeedMod = cat === 'hammer' ? 0.8 : cat === 'axe' ? 0.9 : 1.0;
     const speedFactor = (st.attackSpeed || 1.0) * weaponSpeedMod;
     this._swingDuration = cat === 'hammer' ? 0.35 : cat === 'axe' ? 0.30 : 0.22;
     this._cooldown = (0.6 / speedFactor) * (cat === 'hammer' ? 1.2 : cat === 'axe' ? 1.1 : 1.0);
     this._swingTime = this._swingDuration;
 
-    // Range — swords slightly longer reach
     const range = cat === 'sword' ? 2.4 : cat === 'axe' ? 2.2 : 2.1;
 
     let hit = 0;
@@ -112,7 +105,6 @@ export class CombatSystem {
   }
 
   _showDamageNumber(pos, dmg) {
-    // Simple floating text (billboarded via absolute screen position)
     const el = document.createElement('div');
     el.textContent = '-' + dmg;
     Object.assign(el.style, {
@@ -174,28 +166,23 @@ export class CombatSystem {
       if (this._hintTimer <= 0 && this.hintEl) this.hintEl.style.opacity = '0';
     }
 
-    // Swing pose — rotate the right arm
     const arm = this.player.rightHand ? this.player.rightHand.parent : null;
     if (arm) {
       const cat = this._weaponCategory();
       if (this._swingTime > 0) {
         const t = 1 - (this._swingTime / this._swingDuration);
-        // Faster arc at the peak
         const swing = Math.sin(t * Math.PI);
-        let angle = -1.6 * swing;
         if (cat === 'hammer') {
-          angle = -2.0 * Math.sin(t * Math.PI); // overhead hammer swing
-          arm.rotation.x = angle;
+          arm.rotation.x = -2.0 * swing;
           arm.rotation.z = 0;
         } else if (cat === 'axe') {
           arm.rotation.x = -1.4 * swing;
-          arm.rotation.z = 0.5 * Math.sin(t * Math.PI); // diagonal chop
+          arm.rotation.z = 0.5 * swing;
         } else {
-          arm.rotation.x = angle; // horizontal-ish sword
+          arm.rotation.x = -1.6 * swing;
           arm.rotation.z = 0;
         }
       } else {
-        // Reset to neutral (approximate — mixer will override next frame for idle)
         arm.rotation.x = 0;
         arm.rotation.z = 0;
       }

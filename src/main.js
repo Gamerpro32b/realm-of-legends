@@ -30,6 +30,7 @@ import { ElderHallUI } from './ui/ElderHallUI.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 import { TrainingDummy } from './world/TrainingDummy.js';
 import { CombatSystem } from './systems/CombatSystem.js';
+import { WeaponAttachment } from './player/WeaponAttachment.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -103,7 +104,9 @@ const zoneSystem = new ZoneSystem(game);
 game.addSystem(zoneSystem);
 
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
-  modelPath: '/models/player_lite.glb', playerRadius: 0.5,
+  modelPath: '/models/player_lite.glb',
+  playerRadius: 0.5,
+  playerData,
 });
 game.addSystem(playerSystem);
 
@@ -209,14 +212,17 @@ game.addSystem(joystick);
 
 const trainingDummy = new TrainingDummy(game, terrainSystem, 10, 6);
 const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy]);
+const weaponAttachment = new WeaponAttachment(playerSystem, playerData);
 window.__dummy = trainingDummy;
 window.__combat = combatSystem;
+window.__weapon = weaponAttachment;
 
 const wireSystem = {
   update(delta) {
     playerData.tickBuffs(delta);
     trainingDummy.update(delta);
     combatSystem.update(delta);
+    weaponAttachment.update();
 
     if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open || elderHallUI.open) {
       playerSystem.input.x = 0;
@@ -293,7 +299,7 @@ const debugSystem = {
       `zone: ${zoneSystem.zoneId}\n` +
       `weather: ${weatherSystem.state}\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
-      `gold: ${playerData.gold}  level: ${playerData.level}  hp: ${playerData.health}/${playerData.maxHealth}  hunger: ${playerData.hunger}/${playerData.maxHunger}  sta: ${playerData.stamina}/${playerData.maxStamina}\n` +
+      `gold: ${playerData.gold}  level: ${playerData.level}  hp: ${playerData.health}/${playerData.maxHealth}  hunger: ${playerData.hunger}/${playerData.maxHunger}  sta: ${playerData.stamina.toFixed(0)}/${playerData.maxStamina}\n` +
       `buffs: ${playerData.buffs.map(b => b.type + '+' + b.value + '(' + Math.ceil(b.remainingSec) + 's)').join(' ') || 'none'}\n` +
       `inv: ${playerData.inventory.length} items\n` +
       `dummy hp: ${trainingDummy.hp}/${trainingDummy.maxHp}${trainingDummy.alive ? '' : ' (dead)'}\n` +

@@ -8,9 +8,9 @@ export class PlayerSystem {
     this.terrain = terrainSystem;
     this.cameraSystem = cameraSystem;
     this.collisions = collisionsSystem;
+    this.playerData = options.playerData ?? null;
     
     this.modelPath = options.modelPath ?? '/models/player.glb';
-    
     this.walkSpeed = options.walkSpeed ?? 3;
     this.jogSpeed = options.jogSpeed ?? 5;
     this.sprintSpeed = options.sprintSpeed ?? 8;
@@ -32,7 +32,6 @@ export class PlayerSystem {
     this.rotationY = 0;
     this.input = { x: 0, y: 0, run: false };
     
-    // Bone references for attachment
     this.rightHand = null;
     this.leftHand = null;
     this.weaponMesh = null;
@@ -41,7 +40,6 @@ export class PlayerSystem {
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._moveDir = new THREE.Vector3();
-    
     this._placeholder = null;
     this._loadModel();
   }
@@ -120,6 +118,8 @@ export class PlayerSystem {
     
     let newX = this.position.x;
     let newZ = this.position.z;
+    let moveMode = isMoving ? 'walking' : 'standing';
+    let isSprinting = false;
     
     if (isMoving) {
       const nx = x / Math.max(mag, 1);
@@ -137,10 +137,20 @@ export class PlayerSystem {
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.rotationY += diff * Math.min(1, this.turnSpeed * delta);
+        
+        const pd = this.playerData;
         let speed;
-        if (mag < 0.5) speed = this.walkSpeed;
-        else if (this.input.run) speed = this.sprintSpeed;
-        else speed = this.jogSpeed;
+        if (mag < 0.5) {
+          speed = this.walkSpeed;
+          moveMode = 'walking';
+        } else if (this.input.run && (!pd || pd.canSprint())) {
+          speed = this.sprintSpeed;
+          moveMode = 'sprinting';
+          isSprinting = true;
+        } else {
+          speed = this.jogSpeed;
+          moveMode = 'walking';
+        }
         speed *= Math.min(1, mag);
         newX += this._moveDir.x * speed * delta;
         newZ += this._moveDir.z * speed * delta;
@@ -158,6 +168,10 @@ export class PlayerSystem {
     this.position.x = newX;
     this.position.z = newZ;
     this.position.y = this.terrain.heightAt(newX, newZ);
+    
+    if (this.playerData) {
+      this.playerData.tickStamina(delta, isSprinting ? 'sprinting' : moveMode);
+    }
     
     if (this.mixer) {
       const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
