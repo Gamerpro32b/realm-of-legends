@@ -1,11 +1,10 @@
 import { emptyEquipment, slotForCategory } from '../data/equipmentSlots.js';
 import { getWeapon } from '../data/weapons.js';
-import { getTraderItem } from '../data/traderItems.js';
+import { getAnyItem } from '../data/traderItems.js';
 
 /**
- * PlayerData — gold, level, XP, health, stamina, skill points, inventory, equipment, computed stats.
+ * PlayerData — gold, level, XP, health, hunger, stamina, skill points, inventory, equipment, stats.
  * Persists through SaveManager. Duplicates allowed in inventory.
- * Equipment: { helmet, amulet, ring, mainHand, offHand, chest, arms, legs, feet }.
  */
 export class PlayerData {
   constructor(options = {}) {
@@ -14,6 +13,8 @@ export class PlayerData {
     this.xp = options.xp ?? 0;
     this.health = options.health ?? 100;
     this.maxHealth = options.maxHealth ?? 100;
+    this.hunger = options.hunger ?? 100;
+    this.maxHunger = options.maxHunger ?? 100;
     this.stamina = options.stamina ?? 100;
     this.maxStamina = options.maxStamina ?? 100;
     this.skillPoints = options.skillPoints ?? 0;
@@ -62,7 +63,7 @@ export class PlayerData {
     return { ok: true };
   }
 
-  // === BUY / SELL (generic — trader items and anything with buyPrice/sellPrice) ===
+  // === BUY / SELL (generic) ===
   buyItem(item, qty = 1) {
     if (!item) return { ok: false, reason: 'Unknown item.' };
     const n = Math.max(1, Math.floor(qty));
@@ -89,6 +90,33 @@ export class PlayerData {
     this.gold += total;
     this._emit();
     return { ok: true, total };
+  }
+
+  // === CONSUME ===
+  consumeItem(itemId) {
+    const item = getAnyItem(itemId);
+    if (!item) return { ok: false, reason: 'Unknown item.' };
+    if (!item.usable) return { ok: false, reason: 'This item cannot be used.' };
+    const idx = this.inventory.indexOf(itemId);
+    if (idx === -1) return { ok: false, reason: 'You do not own this item.' };
+
+    this.inventory.splice(idx, 1);
+
+    const beforeHealth = this.health;
+    const beforeHunger = this.hunger;
+
+    if (typeof item.hunger === 'number' && item.hunger > 0) {
+      this.hunger = Math.min(this.maxHunger, this.hunger + item.hunger);
+    }
+    if (typeof item.health === 'number' && item.health > 0) {
+      this.health = Math.min(this.maxHealth, this.health + item.health);
+    }
+
+    const gainedH = this.health - beforeHealth;
+    const gainedHun = this.hunger - beforeHunger;
+
+    this._emit();
+    return { ok: true, gainedHealth: gainedH, gainedHunger: gainedHun };
   }
 
   // === EQUIP / UNEQUIP ===
@@ -164,6 +192,7 @@ export class PlayerData {
       attackMin, attackMax, attackSpeed, defence,
       xp: this.xp, xpNext: this.xpNext,
       health: this.health, maxHealth: this.maxHealth,
+      hunger: this.hunger, maxHunger: this.maxHunger,
       stamina: this.stamina, maxStamina: this.maxStamina,
       speed: 100,
       skillPoints: this.skillPoints,
@@ -177,6 +206,8 @@ export class PlayerData {
       xp: this.xp,
       health: this.health,
       maxHealth: this.maxHealth,
+      hunger: this.hunger,
+      maxHunger: this.maxHunger,
       stamina: this.stamina,
       maxStamina: this.maxStamina,
       skillPoints: this.skillPoints,
@@ -192,6 +223,8 @@ export class PlayerData {
     if (typeof data.xp === 'number') this.xp = data.xp;
     if (typeof data.health === 'number') this.health = data.health;
     if (typeof data.maxHealth === 'number') this.maxHealth = data.maxHealth;
+    if (typeof data.hunger === 'number') this.hunger = data.hunger;
+    if (typeof data.maxHunger === 'number') this.maxHunger = data.maxHunger;
     if (typeof data.stamina === 'number') this.stamina = data.stamina;
     if (typeof data.maxStamina === 'number') this.maxStamina = data.maxStamina;
     if (typeof data.skillPoints === 'number') this.skillPoints = data.skillPoints;
