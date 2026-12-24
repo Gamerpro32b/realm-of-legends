@@ -21,12 +21,13 @@ export class Boar {
     this._attackCooldown = 0;
     this._wanderTimer = 2 + Math.random() * 3;
     this._attackTimer = 0;
-    this._windupActive = false;
     this._pendingHit = false;
     this._deathTimer = 0;
     this._respawnTimer = 0;
     this._rewarded = false;
     this._alertTimer = 0;
+    this._hitFlash = 0;
+    this._lastCombatTime = 0;
 
     this.position = new THREE.Vector3(x, terrainSystem.heightAt(x, z), z);
     this.rotationY = Math.random() * Math.PI * 2;
@@ -35,6 +36,7 @@ export class Boar {
     this.actions = {};
     this._currentAction = null;
     this._currentActionName = '';
+    this._materials = [];
 
     this._loader = new GLTFLoader();
     this._loader.setMeshoptDecoder(MeshoptDecoder);
@@ -51,6 +53,11 @@ export class Boar {
           o.castShadow = true;
           o.receiveShadow = true;
           o.frustumCulled = false;
+          if (o.material) {
+            this._materials.push(o.material);
+            o.material = o.material.clone();
+            this._materials[this._materials.length - 1] = o.material;
+          }
         }
       });
       this.game.scene.add(this.model);
@@ -80,10 +87,11 @@ export class Boar {
   takeDamage(amount) {
     if (!this.alive) return;
     this.hp = Math.max(0, this.hp - amount);
-    // Aggro: this boar becomes aggressive immediately (only this one)
+    this._hitFlash = 0.15;
+    this._lastCombatTime = performance.now();
     if (this.state === 'idle' || this.state === 'wander') {
       this.state = 'alert';
-      this._alertTimer = 0.4;
+      this._alertTimer = 0.35;
     }
     if (this.hp <= 0) this._die();
   }
@@ -100,12 +108,11 @@ export class Boar {
       const pd = this.combat && this.combat.data;
       if (pd) {
         pd.addXP(this.def.xpReward);
-        // Roll drops (max 2 units)
         const drops = rollDrops(this.def.drops, 2);
         for (const id of drops) pd.inventory.push(id);
         pd._emit();
         if (this.combat) {
-          this.combat._showHint(`+${this.def.xpReward} XP · ${drops.length} drop${drops.length>1?'s':''}`, '#8adf8a');
+          this.combat._showHint(`+${this.def.xpReward} XP · ${drops.length} drop${drops.length > 1 ? 's' : ''}`, '#8adf8a');
         }
       }
     }
@@ -113,6 +120,15 @@ export class Boar {
 
   update(delta, playerPos) {
     if (!this.model) return;
+
+    // Hit flash
+    if (this._hitFlash > 0) {
+      this._hitFlash -= delta;
+      const flash = this._hitFlash > 0 ? 0.7 : 0;
+      for (const m of this._materials) {
+        if (m.emissive) m.emissive.setRGB(flash, 0, 0);
+      }
+    }
 
     if (!this.alive) {
       if (this._deathTimer > 0) {
@@ -139,16 +155,11 @@ export class Boar {
     switch (this.state) {
       case 'idle': {
         this._wanderTimer -= delta;
-        if (dist < this.def.detectRange) {
-          this.state = 'alert';
-          this._alertTimer = 0.35;
-          break;
-        }
+        if (dist < this.def.detectRange) { this.state = 'alert'; this._alertTimer = 0.35; break; }
         if (this._wanderTimer <= 0) {
           this.state = 'wander';
           this._wanderTarget = new THREE.Vector3(
-            this.homeX + (Math.random() - 0.5) * 8,
-            0,
+            this.homeX + (Math.random() - 0.5) * 8, 0,
             this.homeZ + (Math.random() - 0.5) * 8
           );
           this._wanderTimer = 3 + Math.random() * 3;
@@ -176,10 +187,7 @@ export class Boar {
         break;
       }
       case 'chase': {
-        if (dist > this.def.maxChase || distFromHome > this.def.maxChase) {
-          this.state = 'return';
-          break;
-        }
+        if (dist > this.def.maxChase || distFromHome > this.def.maxChase) { this.state = 'return'; break; }
         this.rotationY = Math.atan2(dx, dz);
         if (dist > this.def.attackRange) {
           this.position.x += Math.sin(this.rotationY) * this.def.moveSpeed * delta;
@@ -195,16 +203,14 @@ export class Boar {
         break;
       }
       case 'attack': {
-        // Brief wind-up, then apply hit once
         this._attackTimer -= delta;
         if (this._attackTimer <= 0 && this._pendingHit) {
           this._pendingHit = false;
-          // Damage only if still in range
           if (dist <= this.def.attackRange + 0.5) {
             const dmg = Math.round(this.def.damageMin + Math.random() * (this.def.damageMax - this.def.damageMin));
             if (this.combat) this.combat.enemyHitPlayer(dmg);
           }
-          this._attackTimer = 0.25; // small recovery
+          this._attackTimer = 0.25;
         } else if (this._attackTimer <= 0) {
           this.state = 'chase';
         }
@@ -214,11 +220,7 @@ export class Boar {
         const hx = this.homeX - this.position.x;
         const hz = this.homeZ - this.position.z;
         const hd = Math.hypot(hx, hz);
-        if (hd < 1.5) {
-          this.state = 'idle';
-          this.hp = Math.min(this.def.maxHp, this.hp + 10); // small heal on return
-          break;
-        }
+        if (hd < 1.5) { this.state = 'idle'; this.hp = Math.min(this.def.maxHp, this.hp + 10); break; }
         this.rotationY = Math.atan2(hx, hz);
         this.position.x += Math.sin(this.rotationY) * this.def.moveSpeed * 0.6 * delta;
         this.position.z += Math.cos(this.rotationY) * this.def.moveSpeed * 0.6 * delta;

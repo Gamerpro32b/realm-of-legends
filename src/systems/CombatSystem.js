@@ -18,8 +18,12 @@ export class CombatSystem {
     this.staminaPerBlockTick = 1.5;
     this.blockDamageReduction = 0.6;
 
+    this._targetEnemy = null;
+    this._targetHideTimer = 3.0;
+
     this._buildAttackButton();
     this._buildBlockButton();
+    this._buildTargetPanel();
   }
 
   _buildAttackButton() {
@@ -61,6 +65,74 @@ export class CombatSystem {
     document.body.appendChild(this.blockBtn);
   }
 
+  _buildTargetPanel() {
+    this.targetPanel = document.createElement('div');
+    Object.assign(this.targetPanel.style, {
+      position: 'fixed', top: '20px', right: '20px',
+      padding: '8px 14px', minWidth: '200px',
+      background: 'linear-gradient(180deg, rgba(30,20,15,0.95), rgba(10,8,6,0.95))',
+      border: '2px solid #8a6a3a', borderRadius: '8px',
+      color: '#e9c76a', fontFamily: 'Georgia, serif',
+      zIndex: '1600', display: 'none', pointerEvents: 'none',
+      boxShadow: '0 0 14px rgba(0,0,0,0.8)',
+    });
+
+    this.targetName = document.createElement('div');
+    Object.assign(this.targetName.style, {
+      fontSize: '13px', fontWeight: 'bold', letterSpacing: '1px',
+      color: '#ffd966', marginBottom: '4px',
+    });
+
+    const barOuter = document.createElement('div');
+    Object.assign(barOuter.style, {
+      width: '100%', height: '10px', background: '#1a1410',
+      border: '1px solid #70402B', borderRadius: '4px', overflow: 'hidden',
+    });
+    this.targetBar = document.createElement('div');
+    Object.assign(this.targetBar.style, {
+      height: '100%', width: '100%',
+      background: 'linear-gradient(90deg, #c0392b, #ff5a4a)',
+      transition: 'width 0.15s ease-out',
+    });
+    barOuter.appendChild(this.targetBar);
+
+    this.targetHpText = document.createElement('div');
+    Object.assign(this.targetHpText.style, {
+      fontSize: '11px', color: '#b89a6a', marginTop: '3px',
+      textAlign: 'right',
+    });
+
+    this.targetPanel.appendChild(this.targetName);
+    this.targetPanel.appendChild(barOuter);
+    this.targetPanel.appendChild(this.targetHpText);
+    document.body.appendChild(this.targetPanel);
+  }
+
+  _setTarget(enemy) {
+    this._targetEnemy = enemy;
+    this._targetHideTimer = 3.0;
+    if (enemy) {
+      this.targetPanel.style.display = 'block';
+      this.targetName.textContent = enemy.def.name;
+      this._updateTargetPanel();
+    } else {
+      this.targetPanel.style.display = 'none';
+    }
+  }
+
+  _updateTargetPanel() {
+    const e = this._targetEnemy;
+    if (!e) return;
+    if (!e.alive) {
+      this.targetPanel.style.display = 'none';
+      this._targetEnemy = null;
+      return;
+    }
+    const pct = Math.max(0, Math.min(100, (e.hp / e.def.maxHp) * 100));
+    this.targetBar.style.width = pct + '%';
+    this.targetHpText.textContent = `${e.hp} / ${e.def.maxHp} HP`;
+  }
+
   _weaponCategory() {
     const id = this.data.equipment.mainHand;
     if (!id) return 'unarmed';
@@ -90,7 +162,6 @@ export class CombatSystem {
     if (this._cooldown > 0) return;
     if (this.data.stamina < this.staminaPerAttack) { this._showHint('Not enough stamina.', '#e06060'); return; }
 
-    // Auto-aim: find nearest alive enemy/dummy within 3.5 m and snap toward it
     const px = this.player.position.x, pz = this.player.position.z;
     let best = null, bestD = 3.5;
     for (const e of [...this.enemies, ...this.dummies]) {
@@ -132,6 +203,7 @@ export class CombatSystem {
       const dot = (dx * fx + dz * fz) / Math.max(dist, 0.001);
       if (dot < -0.2) continue;
       d.takeDamage(dmg);
+      this._showDamageNumber(dmg, d.position);
       hit++;
     }
     for (const e of this.enemies) {
@@ -142,10 +214,12 @@ export class CombatSystem {
       const dot = (dx * fx + dz * fz) / Math.max(dist, 0.001);
       if (dot < -0.2) continue;
       e.takeDamage(dmg);
+      this._showDamageNumber(dmg, e.position);
+      this._setTarget(e);
       hit++;
     }
 
-    if (hit > 0) { this._showDamageNumber(dmg); this._showHint(`Hit! ${dmg} damage.`, '#8adf8a'); }
+    if (hit > 0) this._showHint(`Hit! ${dmg} damage.`, '#8adf8a');
     else this._showHint('Swing!', '#b89a6a');
   }
 
@@ -165,17 +239,22 @@ export class CombatSystem {
     return { damage: amount, blocked: false };
   }
 
-  _showDamageNumber(dmg) {
+  _showDamageNumber(dmg, worldPos) {
     const el = document.createElement('div');
     el.textContent = '-' + dmg;
     Object.assign(el.style, {
-      position: 'fixed', left: '50%', top: '40%', transform: 'translate(-50%, -50%)',
-      color: '#ffcc44', fontFamily: 'Georgia, serif', fontSize: '22px', fontWeight: 'bold',
-      textShadow: '0 0 6px #000, 0 0 12px #ff8800', pointerEvents: 'none', zIndex: '1500',
-      opacity: '1', transition: 'opacity 0.6s ease-out, transform 0.6s ease-out',
+      position: 'fixed', left: '50%', top: '45%',
+      transform: 'translate(-50%, -50%) scale(1)',
+      color: '#ff3030', fontFamily: 'Georgia, serif', fontSize: '32px',
+      fontWeight: 'bold', textShadow: '0 0 8px #000, 0 0 14px #ff0000',
+      pointerEvents: 'none', zIndex: '1500', opacity: '1',
+      transition: 'opacity 0.6s ease-out, transform 0.6s ease-out',
     });
     document.body.appendChild(el);
-    requestAnimationFrame(() => { el.style.opacity = '0'; el.style.transform = 'translate(-50%, -90%)'; });
+    requestAnimationFrame(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translate(-50%, -120%) scale(1.4)';
+    });
     setTimeout(() => el.remove(), 700);
   }
 
@@ -202,11 +281,24 @@ export class CombatSystem {
       this._hintTimer -= delta;
       if (this._hintTimer <= 0 && this.hintEl) this.hintEl.style.opacity = '0';
     }
+
+    // Target panel hide after 3s of no hits, or if enemy dies
+    if (this._targetEnemy) {
+      if (!this._targetEnemy.alive) {
+        this._setTarget(null);
+      } else {
+        this._updateTargetPanel();
+        this._targetHideTimer -= delta;
+        if (this._targetHideTimer <= 0) this._setTarget(null);
+      }
+    }
+
     if (this.data.isBlocking) {
       this.data.stamina = Math.max(0, this.data.stamina - this.staminaPerBlockTick * delta);
       this.data.markCombat();
       if (this.data.stamina <= 0) { this.endBlock(); this._showHint('Guard broken!', '#e06060'); }
     }
+
     if (this._pendingHit) {
       this._pendingHit.delay -= delta;
       if (this._pendingHit.delay <= 0) {
