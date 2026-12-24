@@ -31,6 +31,9 @@ import { InventoryUI } from './ui/InventoryUI.js';
 import { TrainingDummy } from './world/TrainingDummy.js';
 import { CombatSystem } from './systems/CombatSystem.js';
 import { WeaponAttachment } from './player/WeaponAttachment.js';
+import { Boar } from './world/Boar.js';
+import { ENEMY_DEFS } from './data/enemyData.js';
+import { DodgeButton } from './ui/DodgeButton.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -211,11 +214,16 @@ const joystick = new VirtualJoystick();
 game.addSystem(joystick);
 
 const trainingDummy = new TrainingDummy(game, terrainSystem, 10, 6);
-const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy]);
+const boar = new Boar(game, terrainSystem, null, ENEMY_DEFS.boar, -8, 18);
+const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy], [boar]);
+boar.combat = combatSystem;
 const weaponAttachment = new WeaponAttachment(playerSystem, playerData);
+const dodgeButton = new DodgeButton(playerSystem);
 window.__dummy = trainingDummy;
+window.__boar = boar;
 window.__combat = combatSystem;
 window.__weapon = weaponAttachment;
+window.__dodge = dodgeButton;
 
 const wireSystem = {
   update(delta) {
@@ -223,6 +231,7 @@ const wireSystem = {
     trainingDummy.update(delta);
     combatSystem.update(delta);
     weaponAttachment.update();
+    boar.update(delta, playerSystem.position);
 
     if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open || elderHallUI.open) {
       playerSystem.input.x = 0;
@@ -303,6 +312,8 @@ const debugSystem = {
       `buffs: ${playerData.buffs.map(b => b.type + '+' + b.value + '(' + Math.ceil(b.remainingSec) + 's)').join(' ') || 'none'}\n` +
       `inv: ${playerData.inventory.length} items\n` +
       `dummy hp: ${trainingDummy.hp}/${trainingDummy.maxHp}${trainingDummy.alive ? '' : ' (dead)'}\n` +
+      `boar hp: ${boar.hp}/${boar.def.maxHp} [${boar.state}]${boar.alive ? '' : ' (dead)'}\n` +
+      `dodge cd: ${playerData.dodgeCooldown.toFixed(2)}s\n` +
       `obstacles: ${collisionsSystem.obstacles.length}\n` +
       `<span style="color:#0ff">cached: ${cachedCount}</span>`;
   },

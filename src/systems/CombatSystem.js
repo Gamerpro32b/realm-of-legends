@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 
 export class CombatSystem {
-  constructor(game, playerSystem, playerData, dummies = []) {
+  constructor(game, playerSystem, playerData, dummies = [], enemies = []) {
     this.game = game;
     this.player = playerSystem;
     this.data = playerData;
     this.dummies = dummies;
+    this.enemies = enemies;
 
     this._cooldown = 0;
     this._pendingHit = null;
@@ -70,7 +71,6 @@ export class CombatSystem {
       touchAction: 'manipulation',
     });
 
-    // press-and-hold
     const start = (e) => { e.preventDefault(); this.startBlock(); };
     const end   = (e) => { e.preventDefault(); this.endBlock(); };
     this.blockBtn.addEventListener('touchstart', start, { passive: false });
@@ -92,19 +92,17 @@ export class CombatSystem {
   }
 
   startBlock() {
-    // Need a shield equipped
     const off = this.data.equipment.offHand;
     if (!off) { this._showHint('No shield equipped.', '#e06060'); return; }
     if (this.data.stamina <= 0) { this._showHint('Too tired to block.', '#e06060'); return; }
     this.data.isBlocking = true;
-    this.player.playOneShot('Sword block', 999); // hold pose until endBlock
+    this.player.playOneShot('Sword block', 999);
     this.blockBtn.style.boxShadow = '0 0 20px #6ab8ff';
   }
 
   endBlock() {
     this.data.isBlocking = false;
     this.blockBtn.style.boxShadow = '0 0 12px rgba(0,0,0,0.6)';
-    // return to idle
     this.player._oneShotTimer = 0.01;
   }
 
@@ -147,6 +145,7 @@ export class CombatSystem {
     const fx = Math.sin(this.player.rotationY);
     const fz = Math.cos(this.player.rotationY);
 
+    // Dummies
     for (const d of this.dummies) {
       if (!d.alive) continue;
       const dx = d.position.x - px;
@@ -155,24 +154,47 @@ export class CombatSystem {
       if (dist > range) continue;
       const dot = (dx * fx + dz * fz) / Math.max(dist, 0.001);
       if (dot < -0.2) continue;
-
       d.takeDamage(dmg);
-      this._showDamageNumber(dmg);
+      hit++;
+    }
+    // Enemies (boar etc)
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const dx = e.position.x - px;
+      const dz = e.position.z - pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > range) continue;
+      const dot = (dx * fx + dz * fz) / Math.max(dist, 0.001);
+      if (dot < -0.2) continue;
+      e.takeDamage(dmg);
       hit++;
     }
 
-    if (hit > 0) this._showHint(`Hit! ${dmg} damage.`, '#8adf8a');
-    else this._showHint('Swing!', '#b89a6a');
+    if (hit > 0) {
+      this._showDamageNumber(dmg);
+      this._showHint(`Hit! ${dmg} damage.`, '#8adf8a');
+    } else {
+      this._showHint('Swing!', '#b89a6a');
+    }
   }
 
-  /** Called by an enemy when it hits the player. Returns damage after block reduction. */
-  incomingDamage(amount) {
+  /** Called by enemies when they hit the player. Returns { damage, blocked } */
+  enemyHitPlayer(amount) {
+    if (this.player.isInvulnerable) {
+      this._showHint('Dodged!', '#6ab8ff');
+      return { damage: 0, blocked: false };
+    }
     if (this.data.isBlocking) {
       const def = this.data.stats.defence || 0;
       const reduced = Math.max(1, Math.round(amount * this.blockDamageReduction) - Math.floor(def * 0.5));
+      this.data.health = Math.max(0, this.data.health - reduced);
+      this.data._emit();
       this._showHint(`Blocked! ${reduced} damage.`, '#6ab8ff');
       return { damage: reduced, blocked: true };
     }
+    this.data.health = Math.max(0, this.data.health - amount);
+    this.data._emit();
+    this._showHint(`Hit! -${amount} HP`, '#e06060');
     return { damage: amount, blocked: false };
   }
 
@@ -222,7 +244,6 @@ export class CombatSystem {
       if (this._hintTimer <= 0 && this.hintEl) this.hintEl.style.opacity = '0';
     }
 
-    // Draining stamina while blocking
     if (this.data.isBlocking) {
       this.data.stamina = Math.max(0, this.data.stamina - this.staminaPerBlockTick * delta);
       this.data.markCombat();

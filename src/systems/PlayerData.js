@@ -31,6 +31,10 @@ export class PlayerData {
     this._combatLock = 0;
     this._sprintLock = false;
     this.isBlocking = false;
+    this.isDodging = false;
+    this.dodgeCooldown = 0;
+    this.dodgeCooldownMax = 0.9;
+    this.dodgeStaminaCost = 12;
 
     this._listeners = new Set();
   }
@@ -65,6 +69,29 @@ export class PlayerData {
       const rate = mode === 'standing' ? this.staminaRegenStanding : this.staminaRegenWalking;
       this.stamina = Math.min(this.maxStamina, this.stamina + rate * delta);
     }
+  }
+
+  tickDodge(delta) {
+    if (this.dodgeCooldown > 0) this.dodgeCooldown = Math.max(0, this.dodgeCooldown - delta);
+  }
+
+  canDodge() {
+    return this.dodgeCooldown <= 0 && this.stamina >= this.dodgeStaminaCost && !this.isBlocking;
+  }
+
+  startDodge() {
+    if (!this.canDodge()) return false;
+    this.stamina = Math.max(0, this.stamina - this.dodgeStaminaCost);
+    this.dodgeCooldown = this.dodgeCooldownMax;
+    this.isDodging = true;
+    this.markCombat();
+    this._emit();
+    return true;
+  }
+
+  endDodge() {
+    this.isDodging = false;
+    this._emit();
   }
 
   // === XP / LEVEL ===
@@ -258,7 +285,7 @@ export class PlayerData {
     return { ok: true, rewards };
   }
 
-  // === EQUIP / UNEQUIP ===
+  // === EQUIP ===
   equipWeapon(weaponId) {
     const item = getWeapon(weaponId);
     if (!item) return { ok: false, reason: 'Unknown item.' };

@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-// Per-weapon grip config. Shields are NOT rendered in hand (functional only).
+// Right hand weapons: sword/axe/hammer
+// Left hand: shield (smaller, shown per prompt requirement)
 const GRIP_CONFIG = {
-  sword_long: { scale: 180, tilt: 0.35 },
-  axe_battle: { scale: 180, tilt: 0.30 },
-  hammer_war: { scale: 180, tilt: 0.30 },
+  sword_long: { scale: 180, tilt: 0.35, hand: 'right' },
+  axe_battle: { scale: 180, tilt: 0.30, hand: 'right' },
+  hammer_war: { scale: 180, tilt: 0.30, hand: 'right' },
+  shield_round: { scale: 55, tilt: 0.0, hand: 'left' },
 };
 
 function modelForWeapon(id) {
@@ -14,6 +16,7 @@ function modelForWeapon(id) {
   if (id.startsWith('sword_')) return 'sword_long';
   if (id.startsWith('axe_')) return 'axe_battle';
   if (id.startsWith('hammer_')) return 'hammer_war';
+  if (id.startsWith('shield_')) return 'shield_round';
   return null;
 }
 
@@ -44,12 +47,10 @@ export class WeaponAttachment {
   
   refresh() {
     this._sync(this.data.equipment.mainHand, 'main');
-    // Off hand (shields) intentionally NOT rendered — functional only
     this._sync(this.data.equipment.offHand, 'off');
   }
   
   _sync(equippedId, which) {
-    if (which === 'off') return; // shields not rendered
     const currentField = which === 'main' ? 'currentMainId' : 'currentOffId';
     if (equippedId === this[currentField]) { this._attachIfNeeded(which); return; }
     this[currentField] = equippedId;
@@ -109,7 +110,7 @@ export class WeaponAttachment {
     
     if (mesh.parent) mesh.parent.remove(mesh);
     bone.add(mesh);
-    console.log('[WeaponAttachment] Attached', which, 'to hand bone');
+    console.log('[WeaponAttachment] Attached', which, 'to', bone.name);
   }
   
   _removeMesh(which) {
@@ -138,7 +139,12 @@ export class WeaponAttachment {
       tilt,
       Math.cos(p.rotationY)
     ).normalize();
-    this._tmpAxis.set(0, 1, 0);
+    // Shield points forward; weapons point +Y forward
+    if (cfg.hand === 'left') {
+      this._tmpAxis.set(0, 0, 1);
+    } else {
+      this._tmpAxis.set(0, 1, 0);
+    }
     this._tmpQA.setFromUnitVectors(this._tmpAxis, this._tmpTarget);
     bone.getWorldQuaternion(this._tmpQB).invert();
     mesh.quaternion.copy(this._tmpQB.multiply(this._tmpQA));
@@ -149,6 +155,9 @@ export class WeaponAttachment {
       if (this.mainMesh.parent !== this.player.rightHand) this._attachIfNeeded('main');
       this._aim('main');
     }
-    // No off-hand update — shields not rendered
+    if (this.offMesh && this.player.leftHand) {
+      if (this.offMesh.parent !== this.player.leftHand) this._attachIfNeeded('off');
+      this._aim('off');
+    }
   }
 }

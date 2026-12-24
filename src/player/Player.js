@@ -28,9 +28,14 @@ export class PlayerSystem {
     this.currentAction = null;
     this.currentActionName = '';
 
-    // One-shot action state (attack, block, etc.)
     this._oneShotName = null;
     this._oneShotTimer = 0;
+
+    // Dodge state
+    this.isInvulnerable = false;
+    this._dodgeTimer = 0;
+    this._dodgeDir = new THREE.Vector3();
+    this._dodgeSpeed = 12;
 
     this.position = new THREE.Vector3(0, 0, 0);
     this.rotationY = 0;
@@ -109,10 +114,8 @@ export class PlayerSystem {
     this.currentActionName = name;
   }
 
-  /** Play a one-shot animation (e.g. Sword slash 1) and return to locomotion when done. */
   playOneShot(name, durationSec = 0.6) {
     if (!name || !this.actions[name]) {
-      // fallback: try fuzzy match
       const found = this._findAnimation(name);
       if (!found) return false;
       name = found;
@@ -127,6 +130,38 @@ export class PlayerSystem {
     this.currentActionName = name;
     this._oneShotName = name;
     this._oneShotTimer = durationSec;
+    return true;
+  }
+
+  /** Start a dodge roll. Returns true if the dodge actually began. */
+  startDodge() {
+    const pd = this.playerData;
+    if (pd && !pd.startDodge()) return false;
+
+    // Direction: input if any, else facing forward
+    const x = this.input.x, y = this.input.y;
+    const mag = Math.hypot(x, y);
+    if (mag > 0.1) {
+      const nx = x / Math.max(mag, 1);
+      const ny = y / Math.max(mag, 1);
+      const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
+      this._forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+      this._right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+      this._dodgeDir.set(0, 0, 0);
+      this._dodgeDir.addScaledVector(this._forward, ny);
+      this._dodgeDir.addScaledVector(this._right, nx);
+      if (this._dodgeDir.lengthSq() > 0.0001) this._dodgeDir.normalize();
+      else this._dodgeDir.set(Math.sin(this.rotationY), 0, Math.cos(this.rotationY));
+    } else {
+      this._dodgeDir.set(Math.sin(this.rotationY), 0, Math.cos(this.rotationY));
+    }
+
+    // Face dodge direction
+    this.rotationY = Math.atan2(this._dodgeDir.x, this._dodgeDir.z);
+
+    this._dodgeTimer = 0.4;
+    this.isInvulnerable = true;
+    this.playOneShot('Roll', 0.45);
     return true;
   }
 
@@ -149,15 +184,22 @@ export class PlayerSystem {
     let moveMode = isMoving ? 'walking' : 'standing';
     let isSprinting = false;
 
-    // Update one-shot timer
     if (this._oneShotTimer > 0) {
       this._oneShotTimer -= delta;
-      if (this._oneShotTimer <= 0) {
-        this._oneShotName = null;
-      }
+      if (this._oneShotTimer <= 0) this._oneShotName = null;
     }
 
-    if (isMoving) {
+    // Dodge movement overrides normal movement while active
+    if (this._dodgeTimer > 0) {
+      this._dodgeTimer -= delta;
+      const step = this._dodgeSpeed * delta;
+      newX += this._dodgeDir.x * step;
+      newZ += this._dodgeDir.z * step;
+      if (this._dodgeTimer <= 0) {
+        this.isInvulnerable = false;
+        if (this.playerData) this.playerData.endDodge();
+      }
+    } else if (isMoving) {
       const nx = x / Math.max(mag, 1);
       const ny = y / Math.max(mag, 1);
       const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
@@ -176,17 +218,9 @@ export class PlayerSystem {
 
         const pd = this.playerData;
         let speed;
-        if (mag < 0.5) {
-          speed = this.walkSpeed;
-          moveMode = 'walking';
-        } else if (this.input.run && (!pd || pd.canSprint())) {
-          speed = this.sprintSpeed;
-          moveMode = 'sprinting';
-          isSprinting = true;
-        } else {
-          speed = this.jogSpeed;
-          moveMode = 'walking';
-        }
+        if (mag < 0.5) { speed = this.walkSpeed; moveMode = 'walking'; }
+        else if (this.input.run && (!pd || pd.canSprint())) { speed = this.sprintSpeed; moveMode = 'sprinting'; isSprinting = true; }
+        else { speed = this.jogSpeed; moveMode = 'walking'; }
         speed *= Math.min(1, mag);
         newX += this._moveDir.x * speed * delta;
         newZ += this._moveDir.z * speed * delta;
@@ -207,10 +241,10 @@ export class PlayerSystem {
 
     if (this.playerData) {
       this.playerData.tickStamina(delta, isSprinting ? 'sprinting' : moveMode);
+      this.playerData.tickDodge(delta);
     }
 
     if (this.mixer) {
-      // While one-shot is playing, don't override with locomotion
       if (this._oneShotTimer <= 0) {
         const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
         this._playAnimation(this._chooseLocomotionAnimation(ratio));
