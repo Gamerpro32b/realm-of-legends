@@ -214,13 +214,15 @@ const joystick = new VirtualJoystick();
 game.addSystem(joystick);
 
 const trainingDummy = new TrainingDummy(game, terrainSystem, 10, 6);
-const boar = new Boar(game, terrainSystem, null, ENEMY_DEFS.boar, -8, 18);
-const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy], [boar]);
-boar.combat = combatSystem;
+const boarDef = ENEMY_DEFS.boar;
+const boars = boarDef.spawns.map(s => new Boar(game, terrainSystem, null, boarDef, s.x, s.z));
+
+const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy], boars);
+boars.forEach(b => b.combat = combatSystem);
 const weaponAttachment = new WeaponAttachment(playerSystem, playerData);
 const dodgeButton = new DodgeButton(playerSystem);
 window.__dummy = trainingDummy;
-window.__boar = boar;
+window.__boars = boars;
 window.__combat = combatSystem;
 window.__weapon = weaponAttachment;
 window.__dodge = dodgeButton;
@@ -231,7 +233,7 @@ const wireSystem = {
     trainingDummy.update(delta);
     combatSystem.update(delta);
     weaponAttachment.update();
-    boar.update(delta, playerSystem.position);
+    for (const b of boars) b.update(delta, playerSystem.position);
 
     if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open || elderHallUI.open) {
       playerSystem.input.x = 0;
@@ -300,6 +302,7 @@ const debugSystem = {
     const timeStr = `${hh.toString().padStart(2, '0')}:${mm.toString().padStart(2, '0')}`;
     const info = game.renderer.info;
     const fpsColor = fpsData.fps >= 50 ? '#0f0' : fpsData.fps >= 30 ? '#ff0' : '#f44';
+    const alive = boars.filter(b => b.alive).length;
     debugDiv.innerHTML =
       `<span style="color:${fpsColor}">FPS: ${fpsData.fps.toFixed(0)} (avg ${fpsData.avgFps.toFixed(0)}, min ${fpsData.minFps.toFixed(0)})</span>\n` +
       `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
@@ -312,7 +315,7 @@ const debugSystem = {
       `buffs: ${playerData.buffs.map(b => b.type + '+' + b.value + '(' + Math.ceil(b.remainingSec) + 's)').join(' ') || 'none'}\n` +
       `inv: ${playerData.inventory.length} items\n` +
       `dummy hp: ${trainingDummy.hp}/${trainingDummy.maxHp}${trainingDummy.alive ? '' : ' (dead)'}\n` +
-      `boar hp: ${boar.hp}/${boar.def.maxHp} [${boar.state}]${boar.alive ? '' : ' (dead)'}\n` +
+      `boars alive: ${alive}/${boars.length}\n` +
       `dodge cd: ${playerData.dodgeCooldown.toFixed(2)}s\n` +
       `obstacles: ${collisionsSystem.obstacles.length}\n` +
       `<span style="color:#0ff">cached: ${cachedCount}</span>`;

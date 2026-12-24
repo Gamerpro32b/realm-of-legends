@@ -31,7 +31,6 @@ export class PlayerSystem {
     this._oneShotName = null;
     this._oneShotTimer = 0;
 
-    // Dodge state
     this.isInvulnerable = false;
     this._dodgeTimer = 0;
     this._dodgeDir = new THREE.Vector3();
@@ -43,8 +42,6 @@ export class PlayerSystem {
 
     this.rightHand = null;
     this.leftHand = null;
-    this.weaponMesh = null;
-    this.shieldMesh = null;
 
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
@@ -58,11 +55,7 @@ export class PlayerSystem {
       const gltf = await this.loader.loadAsync(this.modelPath);
       this.model = gltf.scene;
       this.model.traverse((o) => {
-        if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-          o.frustumCulled = false;
-        }
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
         if (o.isBone) {
           const n = o.name.replace(':', '');
           if (n === 'mixamorigRightHand') this.rightHand = o;
@@ -70,16 +63,12 @@ export class PlayerSystem {
         }
       });
       this.game.scene.add(this.model);
-      console.log('[PlayerSystem] Model loaded:', this.modelPath,
-        '| bones:', !!this.rightHand, !!this.leftHand,
-        '| anims:', gltf.animations.length);
+      console.log('[PlayerSystem] Model loaded:', this.modelPath, '| bones:', !!this.rightHand, !!this.leftHand, '| anims:', gltf.animations.length);
 
       if (gltf.animations && gltf.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(this.model);
         this.animations = gltf.animations;
-        this.animations.forEach((clip) => {
-          this.actions[clip.name] = this.mixer.clipAction(clip);
-        });
+        this.animations.forEach((clip) => { this.actions[clip.name] = this.mixer.clipAction(clip); });
         this.anim.idle   = this._findAnimation('idle')   || this.animations[0].name;
         this.anim.walk   = this._findAnimation('walk')   || this._findAnimation('walking');
         this.anim.jog    = this._findAnimation('jog')    || this._findAnimation('run');
@@ -133,17 +122,14 @@ export class PlayerSystem {
     return true;
   }
 
-  /** Start a dodge roll. Returns true if the dodge actually began. */
   startDodge() {
     const pd = this.playerData;
     if (pd && !pd.startDodge()) return false;
 
-    // Direction: input if any, else facing forward
     const x = this.input.x, y = this.input.y;
     const mag = Math.hypot(x, y);
     if (mag > 0.1) {
-      const nx = x / Math.max(mag, 1);
-      const ny = y / Math.max(mag, 1);
+      const nx = x / Math.max(mag, 1), ny = y / Math.max(mag, 1);
       const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
       this._forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
       this._right.set(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -155,14 +141,25 @@ export class PlayerSystem {
     } else {
       this._dodgeDir.set(Math.sin(this.rotationY), 0, Math.cos(this.rotationY));
     }
-
-    // Face dodge direction
     this.rotationY = Math.atan2(this._dodgeDir.x, this._dodgeDir.z);
-
     this._dodgeTimer = 0.4;
     this.isInvulnerable = true;
     this.playOneShot('Roll', 0.45);
     return true;
+  }
+
+  /** Snap facing toward a target position if within cone (for attack aiming). */
+  aimAt(targetPos) {
+    const dx = targetPos.x - this.position.x;
+    const dz = targetPos.z - this.position.z;
+    const targetAngle = Math.atan2(dx, dz);
+    let diff = targetAngle - this.rotationY;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    if (Math.abs(diff) < Math.PI * 0.67) { // within ~120° forward cone
+      // Snap quickly (0.3 frame lerp is too slow — apply instant + tiny easing)
+      this.rotationY += diff * 0.85;
+    }
   }
 
   _chooseLocomotionAnimation(ratio) {
@@ -174,13 +171,11 @@ export class PlayerSystem {
   }
 
   update(delta) {
-    const x = this.input.x;
-    const y = this.input.y;
+    const x = this.input.x, y = this.input.y;
     const mag = Math.hypot(x, y);
     const isMoving = mag > 0.1;
 
-    let newX = this.position.x;
-    let newZ = this.position.z;
+    let newX = this.position.x, newZ = this.position.z;
     let moveMode = isMoving ? 'walking' : 'standing';
     let isSprinting = false;
 
@@ -189,7 +184,6 @@ export class PlayerSystem {
       if (this._oneShotTimer <= 0) this._oneShotName = null;
     }
 
-    // Dodge movement overrides normal movement while active
     if (this._dodgeTimer > 0) {
       this._dodgeTimer -= delta;
       const step = this._dodgeSpeed * delta;
@@ -200,8 +194,7 @@ export class PlayerSystem {
         if (this.playerData) this.playerData.endDodge();
       }
     } else if (isMoving) {
-      const nx = x / Math.max(mag, 1);
-      const ny = y / Math.max(mag, 1);
+      const nx = x / Math.max(mag, 1), ny = y / Math.max(mag, 1);
       const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
       this._forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
       this._right.set(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -231,8 +224,7 @@ export class PlayerSystem {
       const resolved = this.collisions.resolve(
         this.position.x, this.position.z, newX, newZ, this.playerRadius
       );
-      newX = resolved.x;
-      newZ = resolved.z;
+      newX = resolved.x; newZ = resolved.z;
     }
 
     this.position.x = newX;

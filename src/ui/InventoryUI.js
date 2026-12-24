@@ -125,6 +125,7 @@ export class InventoryUI {
       { id: 'consumables', label: 'CONSUMABLES' },
       { id: 'crafting', label: 'CRAFTING' },
       { id: 'trade', label: 'TRADE' },
+      { id: 'loot', label: 'LOOT' },
       { id: 'misc', label: 'MISC' },
     ];
     this.tabButtons = {};
@@ -247,6 +248,7 @@ export class InventoryUI {
 
   _categoryOf(item) {
     if (!item) return 'misc';
+    if (item.category === 'loot') return 'loot';
     if (item.category === 'food' || (item.itemType === 'consumable' && item.hunger)) return 'consumables';
     if (item.category === 'survival' || item.category === 'fishing' || item.category === 'potion') return 'consumables';
     if (item.category === 'crafting') return 'crafting';
@@ -510,7 +512,7 @@ export class InventoryUI {
             <div style="color:#B88A38; font-size:11px; letter-spacing:2px; margin-bottom:4px;">VITALS</div>
             <div>Health: ${st.health} / ${st.maxHealth} (${hpPct}%)</div>
             <div>Hunger: ${st.hunger} / ${st.maxHunger} (${huPct}%)</div>
-            <div>Stamina: ${st.stamina} / ${st.maxStamina} (${stPct}%)</div>
+            <div>Stamina: ${st.stamina.toFixed(0)} / ${st.maxStamina} (${stPct}%)</div>
           </div>
         </div>
         <div style="flex:1; display:flex; flex-direction:column; gap:8px;">
