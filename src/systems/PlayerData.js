@@ -4,7 +4,7 @@ import { getAnyItem } from '../data/traderItems.js';
 
 export class PlayerData {
   constructor(options = {}) {
-    this.gold = options.gold ?? 500;
+    this.gold = options.gold ?? 3000;
     this.level = options.level ?? 1;
     this.xp = options.xp ?? 0;
     this.health = options.health ?? 100;

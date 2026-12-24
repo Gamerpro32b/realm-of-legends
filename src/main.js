@@ -39,7 +39,7 @@ const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
 const loading = new LoadingScreen();
 const saveManager = new SaveManager();
-const playerData = new PlayerData({ gold: 500, level: 1 });
+const playerData = new PlayerData({ gold: 3000, level: 1 });
 window.__player = playerData;
 
 const tryLockLandscape = () => {
