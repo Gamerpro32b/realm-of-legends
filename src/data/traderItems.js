@@ -88,7 +88,8 @@ export const TRADER_CATEGORY_PAGES = TRADER_CATEGORIES.map(cat => ({
 import { getWeapon } from './weapons.js';
 import { getFoodItem } from './foodItems.js';
 import { getAlchemistItem } from './alchemistItems.js';
+import { getLootItem } from './lootItems.js';
 
 export function getAnyItem(id) {
-  return getTraderItem(id) || getWeapon(id) || getFoodItem(id) || getAlchemistItem(id) || null;
+  return getTraderItem(id) || getWeapon(id) || getFoodItem(id) || getAlchemistItem(id) || getLootItem(id) || null;
 }
