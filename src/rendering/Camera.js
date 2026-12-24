@@ -5,45 +5,47 @@ import * as THREE from 'three';
  */
 export class CameraSystem {
   constructor(game, options = {}) {
+    this.__isCameraSystem = true;
+    
     this.game = game;
     this.camera = game.camera;
-
+    
     this.target = new THREE.Vector3(0, 2, 0);
-
+    
     this.presets = [
-      { name: 'Close',  distance: 3.5, pitch: 0.15 },
+      { name: 'Close', distance: 3.5, pitch: 0.15 },
       { name: 'Medium', distance: 4.5, pitch: 0.22 },
-      { name: 'Far',    distance: 7.0, pitch: 0.35 },
+      { name: 'Far', distance: 7.0, pitch: 0.35 },
     ];
     this.presetIndex = 0; // start at Close
-
+    
     this.yaw = 0;
     this.pitch = this.presets[this.presetIndex].pitch;
     this.followSpeed = options.followSpeed ?? 6;
-
+    
     this._dragTouchId = null;
     this._lastX = 0;
     this._lastY = 0;
     this.rotateSpeedX = 0.008;
     this.rotateSpeedY = 0.006;
-
+    
     this._desired = new THREE.Vector3();
     this._tmpPos = new THREE.Vector3();
-
+    
     this._focusMode = false;
     this._focusPos = new THREE.Vector3();
     this._focusLook = new THREE.Vector3();
     this._focusLerp = 0;
     this._focusBlendSpeed = 3.5;
-
+    
     this._setupInput();
     this._buildViewButton();
     this._updateCameraPosition(1);
   }
-
+  
   _setupInput() {
     const isRightSide = (x) => x > window.innerWidth * 0.45;
-
+    
     window.addEventListener('touchstart', (e) => {
       if (this._focusMode) return;
       for (const t of e.changedTouches) {
@@ -55,7 +57,7 @@ export class CameraSystem {
         }
       }
     }, { passive: true });
-
+    
     window.addEventListener('touchmove', (e) => {
       if (this._focusMode) return;
       for (const t of e.changedTouches) {
@@ -71,7 +73,7 @@ export class CameraSystem {
         }
       }
     }, { passive: true });
-
+    
     const endDrag = (e) => {
       for (const t of e.changedTouches) {
         if (t.identifier === this._dragTouchId) {
@@ -83,7 +85,7 @@ export class CameraSystem {
     window.addEventListener('touchend', endDrag, { passive: true });
     window.addEventListener('touchcancel', endDrag, { passive: true });
   }
-
+  
   _buildViewButton() {
     this.viewButton = document.createElement('button');
     this.viewButton.textContent = 'View: ' + this.presets[this.presetIndex].name;
@@ -109,18 +111,18 @@ export class CameraSystem {
     });
     document.body.appendChild(this.viewButton);
   }
-
+  
   setTarget(vec3) { this.target.copy(vec3); }
   getYaw() { return this.yaw; }
-
+  
   focusOn(position, offset) {
     this._focusMode = true;
     this._focusLook.copy(position);
     this._focusPos.copy(position).add(offset);
   }
-
+  
   release() { this._focusMode = false; }
-
+  
   update(delta) {
     const targetBlend = this._focusMode ? 1 : 0;
     if (this._focusLerp !== targetBlend) {
@@ -129,34 +131,34 @@ export class CameraSystem {
     }
     this._updateCameraPosition(Math.min(1, this.followSpeed * delta));
   }
-
+  
   _updateCameraPosition(lerpT) {
     const p = this.presets[this.presetIndex];
     const horizontalDist = Math.cos(this.pitch) * p.distance;
     const verticalDist = Math.sin(this.pitch) * p.distance;
-
+    
     const camX = this.target.x + Math.sin(this.yaw) * horizontalDist;
     const camZ = this.target.z + Math.cos(this.yaw) * horizontalDist;
     const camY = this.target.y + verticalDist;
-
+    
     this._desired.set(camX, camY, camZ);
-
+    
     const blend = this._focusLerp;
     const finalX = this._desired.x * (1 - blend) + this._focusPos.x * blend;
     const finalY = this._desired.y * (1 - blend) + this._focusPos.y * blend;
     const finalZ = this._desired.z * (1 - blend) + this._focusPos.z * blend;
-
+    
     const lookX = this.target.x * (1 - blend) + this._focusLook.x * blend;
     const lookY = this.target.y * (1 - blend) + this._focusLook.y * blend;
     const lookZ = this.target.z * (1 - blend) + this._focusLook.z * blend;
-
+    
     if (blend > 0.001) {
       this._tmpPos.set(finalX, finalY, finalZ);
       this.camera.position.lerp(this._tmpPos, Math.min(1, 6 * lerpT));
     } else {
       this.camera.position.lerp(this._desired, lerpT);
     }
-
+    
     this.camera.lookAt(lookX, lookY, lookZ);
   }
 }

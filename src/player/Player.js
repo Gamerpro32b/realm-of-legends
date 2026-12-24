@@ -4,6 +4,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 export class PlayerSystem {
   constructor(game, terrainSystem, cameraSystem, collisionsSystem, options = {}) {
+    this.__isPlayerSystem = true;
+
     this.game = game;
     this.terrain = terrainSystem;
     this.cameraSystem = cameraSystem;
@@ -55,7 +57,11 @@ export class PlayerSystem {
       const gltf = await this.loader.loadAsync(this.modelPath);
       this.model = gltf.scene;
       this.model.traverse((o) => {
-        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+          o.frustumCulled = false;
+        }
         if (o.isBone) {
           const n = o.name.replace(':', '');
           if (n === 'mixamorigRightHand') this.rightHand = o;
@@ -68,7 +74,9 @@ export class PlayerSystem {
       if (gltf.animations && gltf.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(this.model);
         this.animations = gltf.animations;
-        this.animations.forEach((clip) => { this.actions[clip.name] = this.mixer.clipAction(clip); });
+        this.animations.forEach((clip) => {
+          this.actions[clip.name] = this.mixer.clipAction(clip);
+        });
         this.anim.idle   = this._findAnimation('idle')   || this.animations[0].name;
         this.anim.walk   = this._findAnimation('walk')   || this._findAnimation('walking');
         this.anim.jog    = this._findAnimation('jog')    || this._findAnimation('run');
@@ -148,7 +156,6 @@ export class PlayerSystem {
     return true;
   }
 
-  /** Snap facing toward a target position if within cone (for attack aiming). */
   aimAt(targetPos) {
     const dx = targetPos.x - this.position.x;
     const dz = targetPos.z - this.position.z;
@@ -156,8 +163,7 @@ export class PlayerSystem {
     let diff = targetAngle - this.rotationY;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    if (Math.abs(diff) < Math.PI * 0.67) { // within ~120° forward cone
-      // Snap quickly (0.3 frame lerp is too slow — apply instant + tiny easing)
+    if (Math.abs(diff) < Math.PI * 0.67) {
       this.rotationY += diff * 0.85;
     }
   }

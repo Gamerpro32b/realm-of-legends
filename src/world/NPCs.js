@@ -165,7 +165,6 @@ export class NPCSystem {
     const z = pos.z + 0.6;
     const baseY = this.terrain.heightAt(x, z);
     const R = Math.atan2(-x, -z);
-
     this._createNpcModel(def, x, z, baseY, R, null);
   }
 
@@ -226,6 +225,14 @@ export class NPCSystem {
     this._createNpcModel(def, wx, wz, baseY, R, shop);
   }
 
+  _findPlayer() {
+    return this.game.systems.find(s => s.__isPlayerSystem === true);
+  }
+
+  _findCamera() {
+    return this.game.systems.find(s => s.__isCameraSystem === true || (s.focusOn && s.release));
+  }
+
   _startDialog(npc) {
     this._inDialog = true;
     this._currentNpc = npc;
@@ -236,11 +243,7 @@ export class NPCSystem {
       this._player.input.y = 0;
     }
 
-    if (!this._camera) {
-      this._camera = this.game.systems.find(
-        (s) => s.constructor && s.constructor.name === 'CameraSystem'
-      );
-    }
+    if (!this._camera) this._camera = this._findCamera();
     if (this._camera && this._camera.focusOn) {
       const facePos = new THREE.Vector3(npc.worldX, npc.worldY + 1.55, npc.worldZ);
       const fwd = new THREE.Vector3(Math.sin(npc.rotationY), 0, Math.cos(npc.rotationY));
@@ -281,9 +284,7 @@ export class NPCSystem {
 
   update(delta) {
     if (!this._player) {
-      this._player = this.game.systems.find(
-        (s) => s.position && s.input && s.constructor.name === 'PlayerSystem'
-      );
+      this._player = this._findPlayer();
     }
     if (!this._player || this.npcs.length === 0) return;
 
