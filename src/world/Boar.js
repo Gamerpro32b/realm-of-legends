@@ -27,7 +27,7 @@ export class Boar {
     this._rewarded = false;
     this._alertTimer = 0;
     this._hitFlash = 0;
-    this._lastCombatTime = 0;
+    this._cullDistanceSq = 35 * 35;
 
     this.position = new THREE.Vector3(x, terrainSystem.heightAt(x, z), z);
     this.rotationY = Math.random() * Math.PI * 2;
@@ -54,9 +54,8 @@ export class Boar {
           o.receiveShadow = true;
           o.frustumCulled = false;
           if (o.material) {
-            this._materials.push(o.material);
             o.material = o.material.clone();
-            this._materials[this._materials.length - 1] = o.material;
+            this._materials.push(o.material);
           }
         }
       });
@@ -88,11 +87,7 @@ export class Boar {
     if (!this.alive) return;
     this.hp = Math.max(0, this.hp - amount);
     this._hitFlash = 0.15;
-    this._lastCombatTime = performance.now();
-    if (this.state === 'idle' || this.state === 'wander') {
-      this.state = 'alert';
-      this._alertTimer = 0.35;
-    }
+    if (this.state === 'idle' || this.state === 'wander') { this.state = 'alert'; this._alertTimer = 0.35; }
     if (this.hp <= 0) this._die();
   }
 
@@ -111,9 +106,7 @@ export class Boar {
         const drops = rollDrops(this.def.drops, 2);
         for (const id of drops) pd.inventory.push(id);
         pd._emit();
-        if (this.combat) {
-          this.combat._showHint(`+${this.def.xpReward} XP · ${drops.length} drop${drops.length > 1 ? 's' : ''}`, '#8adf8a');
-        }
+        if (this.combat) this.combat._showHint(`+${this.def.xpReward} XP · ${drops.length} drop${drops.length > 1 ? 's' : ''}`, '#8adf8a');
       }
     }
   }
@@ -121,13 +114,22 @@ export class Boar {
   update(delta, playerPos) {
     if (!this.model) return;
 
+    const dx = playerPos.x - this.position.x;
+    const dz = playerPos.z - this.position.z;
+    const distSq = dx * dx + dz * dz;
+
+    // Distance culling — skip all heavy work when far from player and alive
+    if (distSq > this._cullDistanceSq && this.alive && this.state !== 'dead') {
+      if (this.model.visible) this.model.visible = false;
+      return;
+    }
+    if (!this.model.visible) this.model.visible = true;
+
     // Hit flash
     if (this._hitFlash > 0) {
       this._hitFlash -= delta;
       const flash = this._hitFlash > 0 ? 0.7 : 0;
-      for (const m of this._materials) {
-        if (m.emissive) m.emissive.setRGB(flash, 0, 0);
-      }
+      for (const m of this._materials) if (m.emissive) m.emissive.setRGB(flash, 0, 0);
     }
 
     if (!this.alive) {
@@ -147,9 +149,7 @@ export class Boar {
 
     if (this._attackCooldown > 0) this._attackCooldown -= delta;
 
-    const dx = playerPos.x - this.position.x;
-    const dz = playerPos.z - this.position.z;
-    const dist = Math.hypot(dx, dz);
+    const dist = Math.sqrt(distSq);
     const distFromHome = Math.hypot(this.position.x - this.homeX, this.position.z - this.homeZ);
 
     switch (this.state) {
@@ -158,10 +158,7 @@ export class Boar {
         if (dist < this.def.detectRange) { this.state = 'alert'; this._alertTimer = 0.35; break; }
         if (this._wanderTimer <= 0) {
           this.state = 'wander';
-          this._wanderTarget = new THREE.Vector3(
-            this.homeX + (Math.random() - 0.5) * 8, 0,
-            this.homeZ + (Math.random() - 0.5) * 8
-          );
+          this._wanderTarget = new THREE.Vector3(this.homeX + (Math.random() - 0.5) * 8, 0, this.homeZ + (Math.random() - 0.5) * 8);
           this._wanderTimer = 3 + Math.random() * 3;
         }
         this._play('idle');
@@ -232,7 +229,6 @@ export class Boar {
     this.position.y = this.terrain.heightAt(this.position.x, this.position.z);
     this.model.position.copy(this.position);
     this.model.rotation.y = this.rotationY;
-
     if (this.mixer) this.mixer.update(delta);
   }
 

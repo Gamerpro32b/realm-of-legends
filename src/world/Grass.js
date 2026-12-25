@@ -5,18 +5,18 @@ export class GrassSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
     this.terrain = terrainSystem;
-
-    this.count      = options.count      ?? 200;
-    this.areaSize   = options.areaSize   ?? 180;
+    
+    this.count = options.count ?? 200;
+    this.areaSize = options.areaSize ?? 180;
     this.minSpacing = options.minSpacing ?? 0.8;
-    this.minHeight  = options.minHeight  ?? 0.35;
-    this.maxHeight  = options.maxHeight  ?? 100;
+    this.minHeight = options.minHeight ?? 0.35;
+    this.maxHeight = options.maxHeight ?? 100;
     this.cullDistance = options.cullDistance ?? 15;
     this.cullInterval = options.cullInterval ?? 0.25;
-
+    
     this.centerX = 0;
     this.centerZ = 0;
-
+    
     this.tallTemplate = null;
     this.shortTemplate = null;
     this._placements = [];
@@ -24,12 +24,12 @@ export class GrassSystem {
     this._placementTypes = [];
     this._cullTimer = 0;
     this._dummy = new THREE.Object3D();
-
+    
     this._windTime = { value: 0 };
     this._windStrength = { value: 0.35 };
     this._weather = null;
   }
-
+  
   async load() {
     try {
       const [tallGltf, shortGltf] = await Promise.all([
@@ -38,7 +38,7 @@ export class GrassSystem {
       ]);
       this.tallTemplate = tallGltf.scene;
       this.shortTemplate = shortGltf.scene;
-
+      
       [this.tallTemplate, this.shortTemplate].forEach((tpl) => {
         tpl.traverse((o) => {
           if (o.isMesh) {
@@ -49,7 +49,7 @@ export class GrassSystem {
           }
         });
       });
-
+      
       this._generatePlacements(this.centerX, this.centerZ);
       this._buildInstances(this.tallTemplate, 'tall');
       this._buildInstances(this.shortTemplate, 'short');
@@ -58,16 +58,16 @@ export class GrassSystem {
       console.error('[GrassSystem] Failed:', err);
     }
   }
-
+  
   _dequantGeo(geo) {
     const g = geo.clone();
     const pos = g.getAttribute('position');
     if (pos && pos.normalized) {
       const arr = new Float32Array(pos.count * 3);
       for (let i = 0; i < pos.count; i++) {
-        arr[i*3+0] = pos.getX(i);
-        arr[i*3+1] = pos.getY(i);
-        arr[i*3+2] = pos.getZ(i);
+        arr[i * 3 + 0] = pos.getX(i);
+        arr[i * 3 + 1] = pos.getY(i);
+        arr[i * 3 + 2] = pos.getZ(i);
       }
       g.setAttribute('position', new THREE.BufferAttribute(arr, 3, false));
     }
@@ -75,9 +75,9 @@ export class GrassSystem {
     if (nrm && nrm.normalized) {
       const arr = new Float32Array(nrm.count * 3);
       for (let i = 0; i < nrm.count; i++) {
-        arr[i*3+0] = nrm.getX(i);
-        arr[i*3+1] = nrm.getY(i);
-        arr[i*3+2] = nrm.getZ(i);
+        arr[i * 3 + 0] = nrm.getX(i);
+        arr[i * 3 + 1] = nrm.getY(i);
+        arr[i * 3 + 2] = nrm.getZ(i);
       }
       g.setAttribute('normal', new THREE.BufferAttribute(arr, 3, false));
     }
@@ -96,7 +96,7 @@ export class GrassSystem {
     }
     return g;
   }
-
+  
   _patchMaterialForWind(material) {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uWindTime = this._windTime;
@@ -109,7 +109,7 @@ export class GrassSystem {
         '#include <begin_vertex>',
         `
         #include <begin_vertex>
-        {
+        if (uWindStrength > 0.01) {
           vec3 wPos = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
           float phase = wPos.x * 0.5 + wPos.z * 0.5;
           float sway = sin(uWindTime * 1.8 + phase) * 0.5
@@ -123,7 +123,7 @@ export class GrassSystem {
     };
     material.needsUpdate = true;
   }
-
+  
   _generatePlacements(cx, cz) {
     const places = [];
     const tries = this.count * 4;
@@ -139,22 +139,22 @@ export class GrassSystem {
     }
     this._placements = places;
   }
-
+  
   _buildInstances(template, type) {
     if (!template) return;
     const filtered = this._placements.filter((p) => p.type === type);
     if (filtered.length === 0) return;
-
+    
     const meshes = [];
     template.updateMatrixWorld(true);
     template.traverse((o) => { if (o.isMesh) meshes.push(o); });
-
+    
     for (const mesh of meshes) {
       const geo = this._dequantGeo(mesh.geometry);
       geo.applyMatrix4(mesh.matrixWorld);
       geo.computeBoundingBox();
       geo.computeBoundingSphere();
-
+      
       const inst = new THREE.InstancedMesh(geo, mesh.material, filtered.length);
       inst.castShadow = false;
       inst.receiveShadow = true;
@@ -165,24 +165,24 @@ export class GrassSystem {
       this._placementTypes.push(filtered);
     }
   }
-
+  
   _applyCulling() {
     if (this._instances.length === 0) return;
-    const player = this.game.systems.find(s => s.position && s.input && s.constructor.name === 'PlayerSystem');
+    const player = this.game.systems.find(s => s.__isPlayerSystem === true);
     const px = player ? player.position.x : 0;
     const pz = player ? player.position.z : 0;
     const cullSq = this.cullDistance * this.cullDistance;
-
+    
     for (let b = 0; b < this._instances.length; b++) {
       const inst = this._instances[b];
       const placements = this._placementTypes[b];
       let n = 0;
-
+      
       for (const p of placements) {
         const dx = p.x - px;
         const dz = p.z - pz;
         if (dx * dx + dz * dz > cullSq) continue;
-
+        
         this._dummy.position.set(p.x, p.y, p.z);
         this._dummy.rotation.set(0, p.rotY, 0);
         this._dummy.scale.setScalar(p.scale);
@@ -190,42 +190,45 @@ export class GrassSystem {
         inst.setMatrixAt(n, this._dummy.matrix);
         n++;
       }
-
+      
       inst.count = n;
       inst.instanceMatrix.needsUpdate = true;
     }
   }
-
+  
   recenterAt(cx, cz) {
     this.centerX = cx;
     this.centerZ = cz;
     this._generatePlacements(cx, cz);
     this._placementTypes = [];
-    // Re-bin placements by type (tall/short) for each instance
     for (let b = 0; b < this._instances.length; b++) {
-      // Determine which template this instance belongs to by index parity:
-      // The first batch was 'tall', the second batch was 'short'.
       const type = b < this._instances.length / 2 ? 'tall' : 'short';
       this._placementTypes.push(this._placements.filter((p) => p.type === type));
     }
     this._applyCulling();
   }
-
+  
   update(delta, _elapsed) {
-    this._windTime.value += delta;
+    // Skip wind time advance when weather is calm (saves vertex shader animation)
     if (!this._weather) {
       this._weather = this.game.systems.find(
         s => s.constructor && s.constructor.name === 'WeatherSystem'
       );
     }
+    let windTarget = 0.35;
     if (this._weather) {
       const w = this._weather.wind || 0;
       const rainBoost = (this._weather.rainAmount || 0) * 1.2;
       const snowBoost = (this._weather.snowAmount || 0) * 0.8;
-      const target = 0.35 + w * 0.4 + rainBoost + snowBoost;
-      this._windStrength.value += (target - this._windStrength.value) * Math.min(1, delta * 2);
+      windTarget = 0.35 + w * 0.4 + rainBoost + snowBoost;
+      this._windStrength.value += (windTarget - this._windStrength.value) * Math.min(1, delta * 2);
     }
-
+    
+    // Only advance wind time if there's actually visible wind
+    if (this._windStrength.value > 0.05) {
+      this._windTime.value += delta;
+    }
+    
     this._cullTimer += delta;
     if (this._cullTimer >= this.cullInterval) {
       this._cullTimer = 0;
