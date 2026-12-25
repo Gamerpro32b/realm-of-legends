@@ -354,6 +354,8 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
         playerData.fromJSON(data);
       }
     }
-    if (startZone) audioManager.updateZone(startZone.id);
+    // Start music after boot — use zone system's current zone
+    const curZone = zoneSystem.currentZone || zoneSystem.zones[0];
+    if (curZone) audioManager.startForZone(curZone.id);
   }
 })();

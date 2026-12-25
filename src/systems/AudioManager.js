@@ -1,11 +1,5 @@
 import { SFX_FILES, ZONE_MUSIC, MUSIC_DEFAULT_VOLUME, SFX_DEFAULT_VOLUME } from '../data/audioData.js';
 
-/**
- * AudioManager — per-zone music + one-shot SFX. Uses HTML5 Audio (works on Android).
- * - Music crossfades on zone change
- * - SFX pool to avoid HTML5 overlap issues
- * - Settings persisted in localStorage
- */
 export class AudioManager {
   constructor(game) {
     this.game = game;
@@ -16,7 +10,7 @@ export class AudioManager {
     this._music = null;
     this._currentZoneMusic = null;
     this._zoneTimer = 0;
-    this._sfxCache = new Map();
+    this._started = false;
 
     this._buildSettingsButton();
     this._buildSettingsPanel();
@@ -111,7 +105,7 @@ export class AudioManager {
     m.loop = true;
     m.volume = 0;
     m.muted = this.muted;
-    m.play().catch(() => {});
+    m.play().catch((err) => { console.warn('[AudioManager] play blocked:', err); });
     const fade = setInterval(() => {
       m.volume = Math.min(this.musicVol, m.volume + 0.05);
       if (m.volume >= this.musicVol - 0.01) clearInterval(fade);
@@ -133,7 +127,14 @@ export class AudioManager {
     this._playMusic(track);
   }
 
+  /** Call once after game loads — starts music for the starting zone */
+  startForZone(zoneId) {
+    this._started = true;
+    this.updateZone(zoneId);
+  }
+
   update(delta) {
+    if (!this._started) return;
     this._zoneTimer += delta;
     if (this._zoneTimer >= 1) {
       this._zoneTimer = 0;
