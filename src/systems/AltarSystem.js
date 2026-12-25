@@ -56,7 +56,6 @@ export class AltarSystem {
       const g = new THREE.Group();
       g.position.set(def.x, y, def.z);
 
-      // Pedestal
       const baseGeo = new THREE.CylinderGeometry(0.9, 1.1, 0.4, 8);
       const baseMat = new THREE.MeshStandardMaterial({ color: 0x3a2b1c, roughness: 0.9 });
       const base = new THREE.Mesh(baseGeo, baseMat);
@@ -64,7 +63,6 @@ export class AltarSystem {
       base.receiveShadow = true;
       g.add(base);
 
-      // Pillar
       const pilGeo = new THREE.CylinderGeometry(0.35, 0.45, 1.8, 8);
       const pilMat = new THREE.MeshStandardMaterial({ color: 0x70402B, roughness: 0.8 });
       const pillar = new THREE.Mesh(pilGeo, pilMat);
@@ -72,7 +70,6 @@ export class AltarSystem {
       pillar.castShadow = true;
       g.add(pillar);
 
-      // Glowing crystal on top
       const crysGeo = new THREE.OctahedronGeometry(0.28, 0);
       const crysMat = new THREE.MeshStandardMaterial({
         color: 0x6ab8ff, emissive: 0x4a90d9, emissiveIntensity: 0.9,
@@ -82,7 +79,6 @@ export class AltarSystem {
       crystal.position.y = 2.5;
       g.add(crystal);
 
-      // Glow halo
       const ringGeo = new THREE.RingGeometry(0.9, 1.2, 24);
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0x6ab8ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide,
@@ -92,7 +88,6 @@ export class AltarSystem {
       ring.position.y = 0.05;
       g.add(ring);
 
-      // Point light (subtle)
       const light = new THREE.PointLight(0x6ab8ff, 0.8, 6);
       light.position.y = 2.5;
       g.add(light);
@@ -112,7 +107,6 @@ export class AltarSystem {
     const a = this._nearest;
     this.data.boundAltarId = a.def.id;
     this.data.boundAltarZoneId = a.def.zoneId;
-    // Visual feedback
     a.crystal.material.emissiveIntensity = 2.5;
     setTimeout(() => {
       if (a && a.crystal) a.crystal.material.emissiveIntensity = 0.9;
@@ -124,7 +118,6 @@ export class AltarSystem {
   }
 
   update(delta) {
-    // Crystal pulse
     for (const a of this.altars) {
       a._pulse += delta * 2.4;
       const s = 1 + Math.sin(a._pulse) * 0.08;
@@ -137,7 +130,6 @@ export class AltarSystem {
     if (this._checkTimer < this._checkInterval) return;
     this._checkTimer = 0;
 
-    // Find nearest altar within 2.2 m (only in current zone)
     const px = this.player.position.x, pz = this.player.position.z;
     let best = null, bestD = 2.2;
     for (const a of this.altars) {

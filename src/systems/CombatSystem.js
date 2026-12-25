@@ -8,6 +8,7 @@ export class CombatSystem {
     this.dummies = dummies;
     this.enemies = enemies;
     this.onPlayerDeath = onPlayerDeath;
+    this.audio = null;
 
     this._cooldown = 0;
     this._pendingHit = null;
@@ -151,6 +152,7 @@ export class CombatSystem {
     this.data.isBlocking = true;
     this.player.playOneShot('Sword block', 999);
     this.blockBtn.style.boxShadow = '0 0 20px #6ab8ff';
+    if (this.audio) this.audio.playSfx('block');
   }
 
   endBlock() {
@@ -181,6 +183,8 @@ export class CombatSystem {
     if (cat === 'hammer') animName = 'Sword combo';
     this.player.playOneShot(animName, 0.75);
 
+    if (this.audio) this.audio.playSfx('swing');
+
     const dmg = Math.round(st.attackMin + Math.random() * (st.attackMax - st.attackMin));
     this.data.stamina = Math.max(0, this.data.stamina - this.staminaPerAttack);
     this.data.markCombat();
@@ -207,6 +211,7 @@ export class CombatSystem {
       if (dot < -0.2) continue;
       d.takeDamage(dmg);
       this._showDamageNumber(dmg);
+      if (this.audio) this.audio.playSfx('clash');
       hit++;
     }
     for (const e of this.enemies) {
@@ -219,6 +224,7 @@ export class CombatSystem {
       e.takeDamage(dmg);
       this._showDamageNumber(dmg);
       this._setTarget(e);
+      if (this.audio) this.audio.playSfx(this._weaponCategory() === 'hammer' ? 'hammerSmash' : this._weaponCategory() === 'axe' ? 'axeHit' : 'clash');
       hit++;
     }
 
@@ -235,8 +241,10 @@ export class CombatSystem {
       const def = this.data.stats.defence || 0;
       dmg = Math.max(1, Math.round(amount * this.blockDamageReduction) - Math.floor(def * 0.5));
       this._showHint(`Blocked! ${dmg} damage.`, '#6ab8ff');
+      if (this.audio) this.audio.playSfx('block');
     } else {
       this._showHint(`Hit! -${dmg} HP`, '#e06060');
+      if (this.audio) this.audio.playSfx('armorHit');
     }
 
     this.data.health = Math.max(0, this.data.health - dmg);
@@ -246,6 +254,7 @@ export class CombatSystem {
       this.data.isDead = true;
       this.data._emit();
       this.player.playDeath();
+      if (this.audio) this.audio.playSfx('bodyFall');
       if (this.onPlayerDeath) this.onPlayerDeath();
     }
     return { damage: dmg, blocked: this.data.isBlocking };

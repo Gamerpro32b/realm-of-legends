@@ -37,7 +37,8 @@ import { DodgeButton } from './ui/DodgeButton.js';
 import { HUD } from './ui/HUD.js';
 import { AltarSystem } from './systems/AltarSystem.js';
 import { DeathScreen } from './ui/DeathScreen.js';
-import { getAltarByZone } from './data/altarData.js';
+import { VillageNPCs } from './world/VillageNPCs.js';
+import { AudioManager } from './systems/AudioManager.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -99,9 +100,17 @@ window.__elderHallUI = elderHallUI; window.__inventoryUI = inventoryUI;
 const hud = new HUD(game, playerData);
 window.__hud = hud;
 
+const audioManager = new AudioManager(game);
+game.addSystem(audioManager);
+window.__audio = audioManager;
+
 const altarSystem = new AltarSystem(game, terrainSystem, playerSystem, playerData);
 game.addSystem(altarSystem);
 window.__altar = altarSystem;
+
+const villageNPCs = new VillageNPCs(game, terrainSystem, collisionsSystem);
+game.addSystem(villageNPCs);
+window.__villageNPCs = villageNPCs;
 
 let villageSystem = null;
 
@@ -161,6 +170,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
     grassSystem.recenterAt(nextZone.x, nextZone.z);
     zoneSystem.currentZone = nextZone;
     zoneSystem.showZoneBanner(nextZone);
+    audioManager.updateZone(nextZone.id);
     const allowed = zoneSystem.getAllowedWeather();
     if (!allowed.includes(weatherSystem.state)) {
       const fallback = allowed[0] || 'clear';
@@ -185,7 +195,9 @@ window.__death = deathScreen;
 const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy], boars, () => {
   deathScreen.show();
 });
+combatSystem.audio = audioManager;
 boars.forEach(b => b.combat = combatSystem);
+boars.forEach(b => b.audio = audioManager);
 const weaponAttachment = new WeaponAttachment(playerSystem, playerData);
 const dodgeButton = new DodgeButton(playerSystem);
 window.__dummy = trainingDummy;
@@ -195,11 +207,8 @@ window.__weapon = weaponAttachment;
 window.__dodge = dodgeButton;
 
 function respawnAtAltar() {
-  // Find bound altar, else fallback to starting village (0,0)
   let altar = null;
   if (playerData.boundAltarId) {
-    // Imported via data file
-    // Simple lookup by id
     altar = window.__altar?.altars.find(a => a.def.id === playerData.boundAltarId) || null;
   }
   const homeX = altar ? altar.worldX : 0;
@@ -219,9 +228,7 @@ function respawnAtAltar() {
   playerSystem.resetAfterDeath();
   deathScreen.hide();
   loading.show('Returning to altar', 'The spirits restore you');
-  loading.animateProgress(1400, () => {
-    loading.hide();
-  });
+  loading.animateProgress(1400, () => { loading.hide(); });
 }
 window.__respawn = respawnAtAltar;
 
@@ -232,6 +239,7 @@ const wireSystem = {
     combatSystem.update(delta);
     weaponAttachment.update();
     for (const b of boars) b.update(delta, playerSystem.position);
+    villageNPCs.update(delta);
 
     if (playerData.isDead) {
       playerSystem.input.x = 0; playerSystem.input.y = 0;
@@ -346,5 +354,6 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
         playerData.fromJSON(data);
       }
     }
+    if (startZone) audioManager.updateZone(startZone.id);
   }
 })();

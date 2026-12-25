@@ -9,6 +9,7 @@ export class Boar {
     this.terrain = terrainSystem;
     this.combat = combatSystem;
     this.def = def;
+    this.audio = null;
 
     this.spawnX = x;
     this.spawnZ = z;
@@ -87,6 +88,7 @@ export class Boar {
     if (!this.alive) return;
     this.hp = Math.max(0, this.hp - amount);
     this._hitFlash = 0.15;
+    if (this.audio) this.audio.playSfx('armorHit');
     if (this.state === 'idle' || this.state === 'wander') { this.state = 'alert'; this._alertTimer = 0.35; }
     if (this.hp <= 0) this._die();
   }
@@ -97,6 +99,7 @@ export class Boar {
     this.state = 'dead';
     this._deathTimer = 0.8;
     if (this.model) this.model.rotation.z = Math.PI / 2;
+    if (this.audio) this.audio.playSfx('bodyFall');
 
     if (!this._rewarded) {
       this._rewarded = true;
@@ -118,14 +121,12 @@ export class Boar {
     const dz = playerPos.z - this.position.z;
     const distSq = dx * dx + dz * dz;
 
-    // Distance culling — skip all heavy work when far from player and alive
     if (distSq > this._cullDistanceSq && this.alive && this.state !== 'dead') {
       if (this.model.visible) this.model.visible = false;
       return;
     }
     if (!this.model.visible) this.model.visible = true;
 
-    // Hit flash
     if (this._hitFlash > 0) {
       this._hitFlash -= delta;
       const flash = this._hitFlash > 0 ? 0.7 : 0;
