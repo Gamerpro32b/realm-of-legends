@@ -57,11 +57,7 @@ export class PlayerSystem {
       const gltf = await this.loader.loadAsync(this.modelPath);
       this.model = gltf.scene;
       this.model.traverse((o) => {
-        if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-          o.frustumCulled = false;
-        }
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
         if (o.isBone) {
           const n = o.name.replace(':', '');
           if (n === 'mixamorigRightHand') this.rightHand = o;
@@ -74,9 +70,7 @@ export class PlayerSystem {
       if (gltf.animations && gltf.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(this.model);
         this.animations = gltf.animations;
-        this.animations.forEach((clip) => {
-          this.actions[clip.name] = this.mixer.clipAction(clip);
-        });
+        this.animations.forEach((clip) => { this.actions[clip.name] = this.mixer.clipAction(clip); });
         this.anim.idle   = this._findAnimation('idle')   || this.animations[0].name;
         this.anim.walk   = this._findAnimation('walk')   || this._findAnimation('walking');
         this.anim.jog    = this._findAnimation('jog')    || this._findAnimation('run');
@@ -130,6 +124,22 @@ export class PlayerSystem {
     return true;
   }
 
+  playDeath() {
+    const name = this._findAnimation('Death') || this._findAnimation('Die');
+    if (name) {
+      this.playOneShot(name, 3.0);
+    } else {
+      // Fallback — tilt model sideways
+      if (this.model) this.model.rotation.z = Math.PI / 2;
+    }
+  }
+
+  resetAfterDeath() {
+    if (this.model) this.model.rotation.z = 0;
+    this._oneShotTimer = 0.01;
+    if (this.anim.idle) this._playAnimation(this.anim.idle);
+  }
+
   startDodge() {
     const pd = this.playerData;
     if (pd && !pd.startDodge()) return false;
@@ -163,9 +173,7 @@ export class PlayerSystem {
     let diff = targetAngle - this.rotationY;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    if (Math.abs(diff) < Math.PI * 0.67) {
-      this.rotationY += diff * 0.85;
-    }
+    if (Math.abs(diff) < Math.PI * 0.67) this.rotationY += diff * 0.85;
   }
 
   _chooseLocomotionAnimation(ratio) {
@@ -177,6 +185,12 @@ export class PlayerSystem {
   }
 
   update(delta) {
+    // Dead — freeze everything
+    if (this.playerData && this.playerData.isDead) {
+      if (this.mixer) this.mixer.update(delta);
+      return;
+    }
+
     const x = this.input.x, y = this.input.y;
     const mag = Math.hypot(x, y);
     const isMoving = mag > 0.1;
@@ -240,6 +254,9 @@ export class PlayerSystem {
     if (this.playerData) {
       this.playerData.tickStamina(delta, isSprinting ? 'sprinting' : moveMode);
       this.playerData.tickDodge(delta);
+      // Hunger (fast decay when walking/running — configurable)
+      this.playerData.hungerDecayMultiplier = isMoving ? 1.3 : 1.0;
+      this.playerData.tickHunger(delta);
     }
 
     if (this.mixer) {

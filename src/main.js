@@ -34,6 +34,10 @@ import { WeaponAttachment } from './player/WeaponAttachment.js';
 import { Boar } from './world/Boar.js';
 import { ENEMY_DEFS } from './data/enemyData.js';
 import { DodgeButton } from './ui/DodgeButton.js';
+import { HUD } from './ui/HUD.js';
+import { AltarSystem } from './systems/AltarSystem.js';
+import { DeathScreen } from './ui/DeathScreen.js';
+import { getAltarByZone } from './data/altarData.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -43,11 +47,7 @@ const playerData = new PlayerData({ gold: 3000, level: 1 });
 window.__player = playerData;
 
 const tryLockLandscape = () => {
-  try {
-    if (screen.orientation && screen.orientation.lock) {
-      screen.orientation.lock('landscape').catch(() => {});
-    }
-  } catch (e) {}
+  try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
   window.removeEventListener('touchstart', tryLockLandscape);
   window.removeEventListener('click', tryLockLandscape);
 };
@@ -56,60 +56,33 @@ window.addEventListener('click', tryLockLandscape, { once: true });
 
 const cameraSystem = new CameraSystem(game, { followSpeed: 4 });
 game.addSystem(cameraSystem);
-
 const timeSystem = new TimeSystem({ secondsPerMinute: 0.35, startHour: 8 });
 game.addSystem(timeSystem);
-
 const skySystem = new SkySystem(game, timeSystem);
 game.addSystem(skySystem);
-
 const lightingSystem = new LightingSystem(game, skySystem);
 game.addSystem(lightingSystem);
-
 const terrainSystem = new TerrainSystem(game, { size: 200, segments: 128, maxHeight: 12 });
 game.addSystem(terrainSystem);
-
 const collisionsSystem = new CollisionsSystem();
 
-const treeSystem = new TreeSystem(game, terrainSystem, {
-  count: 40, areaSize: 180, minSpacing: 8, collisionRadius: 1.0,
-  collisions: collisionsSystem, lod0Dist: 20, lod1Dist: 40,
-});
-game.addSystem(treeSystem);
-treeSystem.load();
-
-const rockSystem = new RockSystem(game, terrainSystem, {
-  count: 60, areaSize: 180, minSpacing: 4, collisionRadius: 0.8,
-  collisions: collisionsSystem, cullDistance: 20,
-});
-game.addSystem(rockSystem);
-rockSystem.load();
-
-const grassSystem = new GrassSystem(game, terrainSystem, {
-  count: 200, areaSize: 180, minSpacing: 0.8, minHeight: 0.35, cullDistance: 15,
-});
-game.addSystem(grassSystem);
-grassSystem.load();
-
-const birdSystem = new BirdSystem(game, {
-  count: 15, minRadius: 25, maxRadius: 80, minHeight: 15, maxHeight: 40, speed: 6,
-});
-game.addSystem(birdSystem);
-birdSystem.load();
-
+const treeSystem = new TreeSystem(game, terrainSystem, { count: 40, areaSize: 180, minSpacing: 8, collisionRadius: 1.0, collisions: collisionsSystem, lod0Dist: 20, lod1Dist: 40 });
+game.addSystem(treeSystem); treeSystem.load();
+const rockSystem = new RockSystem(game, terrainSystem, { count: 60, areaSize: 180, minSpacing: 4, collisionRadius: 0.8, collisions: collisionsSystem, cullDistance: 20 });
+game.addSystem(rockSystem); rockSystem.load();
+const grassSystem = new GrassSystem(game, terrainSystem, { count: 200, areaSize: 180, minSpacing: 0.8, minHeight: 0.35, cullDistance: 15 });
+game.addSystem(grassSystem); grassSystem.load();
+const birdSystem = new BirdSystem(game, { count: 15, minRadius: 25, maxRadius: 80, minHeight: 15, maxHeight: 40, speed: 6 });
+game.addSystem(birdSystem); birdSystem.load();
 const weatherSystem = new WeatherSystem(game, { initialState: 'clear', blendSpeed: 0.6 });
 game.addSystem(weatherSystem);
-
 const ambientParticles = new AmbientParticles(game, { count: 120, areaSize: 32, height: 8 });
 game.addSystem(ambientParticles);
-
 const zoneSystem = new ZoneSystem(game);
 game.addSystem(zoneSystem);
 
 const playerSystem = new PlayerSystem(game, terrainSystem, cameraSystem, collisionsSystem, {
-  modelPath: '/models/player_combat_final.glb',
-  playerRadius: 0.5,
-  playerData,
+  modelPath: '/models/player_combat_final.glb', playerRadius: 0.5, playerData,
 });
 game.addSystem(playerSystem);
 
@@ -119,25 +92,23 @@ const foodMarketUI = new FoodMarketUI(game, playerData);
 const alchemistUI = new AlchemistUI(game, playerData);
 const elderHallUI = new ElderHallUI(game, playerData);
 const inventoryUI = new InventoryUI(game, playerData);
-window.__shopUI = shopUI;
-window.__traderUI = traderUI;
-window.__foodMarketUI = foodMarketUI;
-window.__alchemistUI = alchemistUI;
-window.__elderHallUI = elderHallUI;
-window.__inventoryUI = inventoryUI;
+window.__shopUI = shopUI; window.__traderUI = traderUI;
+window.__foodMarketUI = foodMarketUI; window.__alchemistUI = alchemistUI;
+window.__elderHallUI = elderHallUI; window.__inventoryUI = inventoryUI;
+
+const hud = new HUD(game, playerData);
+window.__hud = hud;
+
+const altarSystem = new AltarSystem(game, terrainSystem, playerSystem, playerData);
+game.addSystem(altarSystem);
+window.__altar = altarSystem;
 
 let villageSystem = null;
 
 const weatherBtn = document.createElement('button');
-weatherBtn.id = 'weather-toggle';
-weatherBtn.textContent = 'Weather: Clear';
-Object.assign(weatherBtn.style, {
-  position: 'fixed', top: '52px', right: '10px', padding: '8px 12px',
-  background: 'rgba(0,0,0,0.7)', color: '#fff', border: '1px solid #fff',
-  borderRadius: '6px', fontFamily: 'monospace', fontSize: '12px', zIndex: '1000',
-});
+weatherBtn.id = 'weather-toggle'; weatherBtn.textContent = 'Weather: Clear';
+Object.assign(weatherBtn.style, { position: 'fixed', top: '52px', right: '10px', padding: '8px 12px', background: 'rgba(0,0,0,0.7)', color: '#fff', border: '1px solid #fff', borderRadius: '6px', fontFamily: 'monospace', fontSize: '12px', zIndex: '1000' });
 const fullWeatherOrder = ['clear', 'rain', 'snow', 'fog'];
-
 function nextAllowedWeather(current) {
   const allowed = zoneSystem.getAllowedWeather();
   const filtered = fullWeatherOrder.filter(w => allowed.includes(w));
@@ -146,7 +117,6 @@ function nextAllowedWeather(current) {
   idx = (idx + 1) % filtered.length;
   return filtered[idx];
 }
-
 weatherBtn.addEventListener('click', () => {
   const next = nextAllowedWeather(weatherSystem.state);
   weatherSystem.setWeather(next);
@@ -155,16 +125,10 @@ weatherBtn.addEventListener('click', () => {
 document.body.appendChild(weatherBtn);
 
 const bagBtn = document.createElement('button');
-bagBtn.id = 'bag-button';
-bagBtn.innerHTML = '🎒';
-Object.assign(bagBtn.style, {
-  position: 'fixed', top: '170px', left: '10px', width: '52px', height: '52px',
-  borderRadius: '50%', background: 'radial-gradient(circle at 30% 30%, #8a6a3a, #3a2b1c)',
-  border: '3px solid #ffe4b5', color: '#fff', fontSize: '24px', lineHeight: '44px',
-  textAlign: 'center', cursor: 'pointer', zIndex: '1050',
-  boxShadow: '0 0 10px rgba(0,0,0,0.6)', touchAction: 'manipulation',
-});
+bagBtn.id = 'bag-button'; bagBtn.innerHTML = '🎒';
+Object.assign(bagBtn.style, { position: 'fixed', top: '170px', left: '10px', width: '52px', height: '52px', borderRadius: '50%', background: 'radial-gradient(circle at 30% 30%, #8a6a3a, #3a2b1c)', border: '3px solid #ffe4b5', color: '#fff', fontSize: '24px', lineHeight: '44px', textAlign: 'center', cursor: 'pointer', zIndex: '1050', boxShadow: '0 0 10px rgba(0,0,0,0.6)', touchAction: 'manipulation' });
 bagBtn.addEventListener('click', () => {
+  if (playerData.isDead) return;
   if (shopUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open || elderHallUI.open) return;
   inventoryUI.toggle();
 });
@@ -182,14 +146,12 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   if (foodMarketUI.open) foodMarketUI.close();
   if (alchemistUI.open) alchemistUI.close();
   if (elderHallUI.open) elderHallUI.close();
-
   loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
   playerSystem.input.x = 0; playerSystem.input.y = 0;
   loading.animateProgress(1600, () => {
     const tx = nextZone.x + (Math.random() - 0.5) * 20;
     const tz = nextZone.z + (Math.random() - 0.5) * 20;
-    playerSystem.position.x = tx;
-    playerSystem.position.z = tz;
+    playerSystem.position.x = tx; playerSystem.position.z = tz;
     playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
     if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
     terrainSystem.setZoneTerrain(nextZone.config.terrain);
@@ -217,7 +179,12 @@ const trainingDummy = new TrainingDummy(game, terrainSystem, 10, 6);
 const boarDef = ENEMY_DEFS.boar;
 const boars = boarDef.spawns.map(s => new Boar(game, terrainSystem, null, boarDef, s.x, s.z));
 
-const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy], boars);
+const deathScreen = new DeathScreen(game, playerData, () => respawnAtAltar());
+window.__death = deathScreen;
+
+const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy], boars, () => {
+  deathScreen.show();
+});
 boars.forEach(b => b.combat = combatSystem);
 const weaponAttachment = new WeaponAttachment(playerSystem, playerData);
 const dodgeButton = new DodgeButton(playerSystem);
@@ -227,6 +194,37 @@ window.__combat = combatSystem;
 window.__weapon = weaponAttachment;
 window.__dodge = dodgeButton;
 
+function respawnAtAltar() {
+  // Find bound altar, else fallback to starting village (0,0)
+  let altar = null;
+  if (playerData.boundAltarId) {
+    // Imported via data file
+    // Simple lookup by id
+    altar = window.__altar?.altars.find(a => a.def.id === playerData.boundAltarId) || null;
+  }
+  const homeX = altar ? altar.worldX : 0;
+  const homeZ = altar ? altar.worldZ : 0;
+
+  playerSystem.position.x = homeX;
+  playerSystem.position.z = homeZ;
+  playerSystem.position.y = terrainSystem.heightAt(homeX, homeZ) + 2;
+  playerSystem.rotationY = 0;
+  playerData.isDead = false;
+  playerData.health = playerData.maxHealth;
+  playerData.stamina = playerData.maxStamina;
+  playerData.hunger = Math.max(playerData.hunger, 60);
+  playerData.isBlocking = false;
+  playerData._emit();
+
+  playerSystem.resetAfterDeath();
+  deathScreen.hide();
+  loading.show('Returning to altar', 'The spirits restore you');
+  loading.animateProgress(1400, () => {
+    loading.hide();
+  });
+}
+window.__respawn = respawnAtAltar;
+
 const wireSystem = {
   update(delta) {
     playerData.tickBuffs(delta);
@@ -235,9 +233,13 @@ const wireSystem = {
     weaponAttachment.update();
     for (const b of boars) b.update(delta, playerSystem.position);
 
+    if (playerData.isDead) {
+      playerSystem.input.x = 0; playerSystem.input.y = 0;
+      return;
+    }
+
     if (shopUI.open || inventoryUI.open || traderUI.open || foodMarketUI.open || alchemistUI.open || elderHallUI.open) {
-      playerSystem.input.x = 0;
-      playerSystem.input.y = 0;
+      playerSystem.input.x = 0; playerSystem.input.y = 0;
       return;
     }
     playerSystem.input.x = joystick.x;
@@ -251,11 +253,7 @@ game.addSystem(wireSystem);
 
 const debugDiv = document.createElement('div');
 debugDiv.id = 'debug-panel';
-Object.assign(debugDiv.style, {
-  position: 'fixed', top: '10px', left: '10px', padding: '8px',
-  background: 'rgba(0,0,0,0.75)', color: '#0f0', fontFamily: 'monospace',
-  fontSize: '11px', zIndex: '999', pointerEvents: 'none', whiteSpace: 'pre', borderRadius: '4px',
-});
+Object.assign(debugDiv.style, { position: 'fixed', top: '10px', left: '10px', padding: '8px', background: 'rgba(0,0,0,0.75)', color: '#0f0', fontFamily: 'monospace', fontSize: '11px', zIndex: '999', pointerEvents: 'none', whiteSpace: 'pre', borderRadius: '4px' });
 document.body.appendChild(debugDiv);
 
 const fpsData = { frames: 0, lastTime: performance.now(), fps: 0, avgFps: 0, minFps: 999, history: [] };
@@ -272,16 +270,10 @@ const debugSystem = {
       if (fpsData.history.length > 30) fpsData.history.shift();
       fpsData.avgFps = fpsData.history.reduce((a, b) => a + b, 0) / fpsData.history.length;
       fpsData.minFps = Math.min(...fpsData.history);
-      fpsData.frames = 0;
-      fpsData.lastTime = now;
+      fpsData.frames = 0; fpsData.lastTime = now;
     }
-
     cacheCheckTimer += delta;
-    if (cacheCheckTimer >= 2) {
-      cacheCheckTimer = 0;
-      assetManager.listCache().then((list) => { cachedCount = list.length; });
-    }
-
+    if (cacheCheckTimer >= 2) { cacheCheckTimer = 0; assetManager.listCache().then((list) => { cachedCount = list.length; }); }
     autosaveTimer += delta;
     if (autosaveTimer >= 10) {
       autosaveTimer = 0;
@@ -291,14 +283,11 @@ const debugSystem = {
         zoneId: zoneSystem.zoneId, weather: weatherSystem.state, hour: timeSystem.getHour(), ...pd,
       });
     }
-
     domUpdateTimer += delta;
     if (domUpdateTimer < 0.5) return;
     domUpdateTimer = 0;
-
     const h = timeSystem.getHour();
-    const hh = Math.floor(h);
-    const mm = Math.floor((h - hh) * 60);
+    const hh = Math.floor(h); const mm = Math.floor((h - hh) * 60);
     const timeStr = `${hh.toString().padStart(2, '0')}:${mm.toString().padStart(2, '0')}`;
     const info = game.renderer.info;
     const fpsColor = fpsData.fps >= 50 ? '#0f0' : fpsData.fps >= 30 ? '#ff0' : '#f44';
@@ -307,70 +296,50 @@ const debugSystem = {
       `<span style="color:${fpsColor}">FPS: ${fpsData.fps.toFixed(0)} (avg ${fpsData.avgFps.toFixed(0)}, min ${fpsData.minFps.toFixed(0)})</span>\n` +
       `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
       `time: ${timeStr}\n` +
-      `sunVis: ${skySystem.sunVisibility.toFixed(2)}\n` +
-      `zone: ${zoneSystem.zoneId}\n` +
-      `weather: ${weatherSystem.state}\n` +
-      `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.y.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
-      `gold: ${playerData.gold}  level: ${playerData.level}  hp: ${playerData.health}/${playerData.maxHealth}  hunger: ${playerData.hunger}/${playerData.maxHunger}  sta: ${playerData.stamina.toFixed(0)}/${playerData.maxStamina}\n` +
-      `buffs: ${playerData.buffs.map(b => b.type + '+' + b.value + '(' + Math.ceil(b.remainingSec) + 's)').join(' ') || 'none'}\n` +
+      `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
+      `gold: ${playerData.gold}  lv: ${playerData.level}  hp: ${Math.round(playerData.health)}/${playerData.maxHealth}  sta: ${Math.round(playerData.stamina)}/${playerData.maxStamina}\n` +
+      `hunger: ${Math.round(playerData.hunger)}/${playerData.maxHunger}\n` +
       `inv: ${playerData.inventory.length} items\n` +
-      `dummy hp: ${trainingDummy.hp}/${trainingDummy.maxHp}${trainingDummy.alive ? '' : ' (dead)'}\n` +
       `boars alive: ${alive}/${boars.length}\n` +
-      `dodge cd: ${playerData.dodgeCooldown.toFixed(2)}s\n` +
-      `obstacles: ${collisionsSystem.obstacles.length}\n` +
+      `altar: ${playerData.boundAltarId || 'none'}\n` +
       `<span style="color:#0ff">cached: ${cachedCount}</span>`;
   },
 };
 game.addSystem(debugSystem);
 
-window.__weather = weatherSystem;
-window.__zones = zoneSystem;
-window.__chunks = chunkManager;
-window.__save = saveManager;
-window.__game = game;
-window.__terrain = terrainSystem;
+window.__weather = weatherSystem; window.__zones = zoneSystem; window.__chunks = chunkManager;
+window.__save = saveManager; window.__game = game; window.__terrain = terrainSystem;
 
 (async () => {
   try {
     await zoneSystem.init();
-
     const startZone = zoneSystem.getZoneById('starting_village') || zoneSystem.zones[0];
     if (startZone && startZone.config) {
       terrainSystem.setZoneTerrain(startZone.config.terrain);
       terrainSystem.rebuildAt(startZone.x, startZone.z);
     }
-
     if (startZone && startZone.config) {
       villageSystem = new VillageSystem(game, terrainSystem, collisionsSystem, startZone.config);
       await villageSystem.load();
       game.addSystem(villageSystem);
-
       const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI, foodMarketUI, alchemistUI, elderHallUI);
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }
-
     playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
-  } catch (err) {
-    console.error('[main] Startup failed (continuing anyway):', err);
-  } finally {
+  } catch (err) { console.error('[main] Startup failed (continuing anyway):', err); }
+  finally {
     game.start();
     loading.hide();
     const bootDiv = document.getElementById('loading');
     if (bootDiv) bootDiv.style.display = 'none';
-
     const data = await saveManager.load();
     if (data) {
-      if (data.zoneId === 'starting_village' &&
-          typeof data.playerX === 'number' &&
-          Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
+      if (data.zoneId === 'starting_village' && typeof data.playerX === 'number' && Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
         playerSystem.position.x = data.playerX;
         playerSystem.position.z = data.playerZ;
         playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
-        if (data.weather) {
-          weatherSystem.setWeather(data.weather);
-          weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1);
-        }
+        if (data.weather) { weatherSystem.setWeather(data.weather); weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1); }
         if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
       }
       if (typeof data.gold === 'number' || Array.isArray(data.inventory) || typeof data.level === 'number' || data.equipment) {

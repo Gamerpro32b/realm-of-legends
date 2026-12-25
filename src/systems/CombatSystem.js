@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 
 export class CombatSystem {
-  constructor(game, playerSystem, playerData, dummies = [], enemies = []) {
+  constructor(game, playerSystem, playerData, dummies = [], enemies = [], onPlayerDeath = null) {
     this.game = game;
     this.player = playerSystem;
     this.data = playerData;
     this.dummies = dummies;
     this.enemies = enemies;
+    this.onPlayerDeath = onPlayerDeath;
 
     this._cooldown = 0;
     this._pendingHit = null;
@@ -143,6 +144,7 @@ export class CombatSystem {
   }
 
   startBlock() {
+    if (this.data.isDead) return;
     const off = this.data.equipment.offHand;
     if (!off) { this._showHint('No shield equipped.', '#e06060'); return; }
     if (this.data.stamina <= 0) { this._showHint('Too tired to block.', '#e06060'); return; }
@@ -158,6 +160,7 @@ export class CombatSystem {
   }
 
   tryAttack() {
+    if (this.data.isDead) return;
     if (this.data.isBlocking) return;
     if (this._cooldown > 0) return;
     if (this.data.stamina < this.staminaPerAttack) { this._showHint('Not enough stamina.', '#e06060'); return; }
@@ -203,7 +206,7 @@ export class CombatSystem {
       const dot = (dx * fx + dz * fz) / Math.max(dist, 0.001);
       if (dot < -0.2) continue;
       d.takeDamage(dmg);
-      this._showDamageNumber(dmg, d.position);
+      this._showDamageNumber(dmg);
       hit++;
     }
     for (const e of this.enemies) {
@@ -214,7 +217,7 @@ export class CombatSystem {
       const dot = (dx * fx + dz * fz) / Math.max(dist, 0.001);
       if (dot < -0.2) continue;
       e.takeDamage(dmg);
-      this._showDamageNumber(dmg, e.position);
+      this._showDamageNumber(dmg);
       this._setTarget(e);
       hit++;
     }
@@ -224,30 +227,38 @@ export class CombatSystem {
   }
 
   enemyHitPlayer(amount) {
+    if (this.data.isDead) return { damage: 0, blocked: false };
     if (this.player.isInvulnerable) { this._showHint('Dodged!', '#6ab8ff'); return { damage: 0, blocked: false }; }
+
+    let dmg = amount;
     if (this.data.isBlocking) {
       const def = this.data.stats.defence || 0;
-      const reduced = Math.max(1, Math.round(amount * this.blockDamageReduction) - Math.floor(def * 0.5));
-      this.data.health = Math.max(0, this.data.health - reduced);
-      this.data._emit();
-      this._showHint(`Blocked! ${reduced} damage.`, '#6ab8ff');
-      return { damage: reduced, blocked: true };
+      dmg = Math.max(1, Math.round(amount * this.blockDamageReduction) - Math.floor(def * 0.5));
+      this._showHint(`Blocked! ${dmg} damage.`, '#6ab8ff');
+    } else {
+      this._showHint(`Hit! -${dmg} HP`, '#e06060');
     }
-    this.data.health = Math.max(0, this.data.health - amount);
+
+    this.data.health = Math.max(0, this.data.health - dmg);
     this.data._emit();
-    this._showHint(`Hit! -${amount} HP`, '#e06060');
-    return { damage: amount, blocked: false };
+
+    if (this.data.health <= 0 && !this.data.isDead) {
+      this.data.isDead = true;
+      this.data._emit();
+      this.player.playDeath();
+      if (this.onPlayerDeath) this.onPlayerDeath();
+    }
+    return { damage: dmg, blocked: this.data.isBlocking };
   }
 
-  _showDamageNumber(dmg, worldPos) {
+  _showDamageNumber(dmg) {
     const el = document.createElement('div');
     el.textContent = '-' + dmg;
     Object.assign(el.style, {
-      position: 'fixed', left: '50%', top: '45%',
-      transform: 'translate(-50%, -50%) scale(1)',
-      color: '#ff3030', fontFamily: 'Georgia, serif', fontSize: '32px',
-      fontWeight: 'bold', textShadow: '0 0 8px #000, 0 0 14px #ff0000',
-      pointerEvents: 'none', zIndex: '1500', opacity: '1',
+      position: 'fixed', left: '50%', top: '45%', transform: 'translate(-50%, -50%) scale(1)',
+      color: '#ff3030', fontFamily: 'Georgia, serif', fontSize: '32px', fontWeight: 'bold',
+      textShadow: '0 0 8px #000, 0 0 14px #ff0000', pointerEvents: 'none',
+      zIndex: '1500', opacity: '1',
       transition: 'opacity 0.6s ease-out, transform 0.6s ease-out',
     });
     document.body.appendChild(el);
@@ -282,11 +293,9 @@ export class CombatSystem {
       if (this._hintTimer <= 0 && this.hintEl) this.hintEl.style.opacity = '0';
     }
 
-    // Target panel hide after 3s of no hits, or if enemy dies
     if (this._targetEnemy) {
-      if (!this._targetEnemy.alive) {
-        this._setTarget(null);
-      } else {
+      if (!this._targetEnemy.alive) this._setTarget(null);
+      else {
         this._updateTargetPanel();
         this._targetHideTimer -= delta;
         if (this._targetHideTimer <= 0) this._setTarget(null);

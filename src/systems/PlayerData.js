@@ -4,7 +4,7 @@ import { getAnyItem } from '../data/traderItems.js';
 
 export class PlayerData {
   constructor(options = {}) {
-    this.gold = options.gold ?? 3000;
+    this.gold = options.gold ?? 500;
     this.level = options.level ?? 1;
     this.xp = options.xp ?? 0;
     this.health = options.health ?? 100;
@@ -23,7 +23,7 @@ export class PlayerData {
     this.quests = {};
     this.reputation = 0;
 
-    // Stamina + combat state
+    // Combat + dodge state
     this.staminaRegenStanding = 5;
     this.staminaRegenWalking = 3;
     this.sprintDrainPerSec = 8;
@@ -35,6 +35,17 @@ export class PlayerData {
     this.dodgeCooldown = 0;
     this.dodgeCooldownMax = 0.9;
     this.dodgeStaminaCost = 12;
+
+    // Hunger tuning
+    this.hungerDecayPerSec = 0.06;   // ~28 min from 100 to 0 at idle rate
+    this.hungerDecayMultiplier = 1;
+
+    // Altar binding
+    this.boundAltarId = null;
+    this.boundAltarZoneId = null;
+
+    // Death state
+    this.isDead = false;
 
     this._listeners = new Set();
   }
@@ -55,10 +66,7 @@ export class PlayerData {
   canSprint() { return this.stamina > 0 && !this._sprintLock; }
 
   tickStamina(delta, mode) {
-    if (this._combatLock > 0) {
-      this._combatLock -= delta;
-      return;
-    }
+    if (this._combatLock > 0) { this._combatLock -= delta; return; }
     if (mode === 'sprinting') {
       this.stamina = Math.max(0, this.stamina - this.sprintDrainPerSec * delta);
       if (this.stamina <= 0) this._sprintLock = true;
@@ -88,11 +96,21 @@ export class PlayerData {
     this._emit();
     return true;
   }
+  endDodge() { this.isDodging = false; this._emit(); }
 
-  endDodge() {
-    this.isDodging = false;
-    this._emit();
+  // === HUNGER ===
+  tickHunger(delta) {
+    if (this.isDead) return;
+    if (this.hunger <= 0) {
+      // Starvation: gradual HP loss, never instant kill
+      const rate = 0.3 * delta;
+      this.health = Math.max(1, this.health - rate);
+      return;
+    }
+    this.hunger = Math.max(0, this.hunger - this.hungerDecayPerSec * this.hungerDecayMultiplier * delta);
   }
+
+  hungerRatio() { return this.hunger / this.maxHunger; }
 
   // === XP / LEVEL ===
   addXP(amount) {
@@ -129,14 +147,11 @@ export class PlayerData {
     if (this.skillPoints <= 0) return { ok: false, reason: 'No skill points available.' };
     const cur = this.skillLevels[skillKey] || 0;
     if (cur >= 10) return { ok: false, reason: 'Skill already at maximum.' };
-
     this.skillPoints -= 1;
     this.skillsSpent += 1;
     this.skillLevels[skillKey] = cur + 1;
-
     if (def.perPoint.maxHealth) { this.maxHealth += def.perPoint.maxHealth; this.health = Math.min(this.health, this.maxHealth); }
     if (def.perPoint.maxStamina) this.maxStamina += def.perPoint.maxStamina;
-
     this._emit();
     return { ok: true, skill: skillKey, level: cur + 1 };
   }
@@ -234,10 +249,7 @@ export class PlayerData {
     let changed = false;
     for (let i = this.buffs.length - 1; i >= 0; i--) {
       this.buffs[i].remainingSec -= delta;
-      if (this.buffs[i].remainingSec <= 0) {
-        this.buffs.splice(i, 1);
-        changed = true;
-      }
+      if (this.buffs[i].remainingSec <= 0) { this.buffs.splice(i, 1); changed = true; }
     }
     if (changed) this._emit();
   }
@@ -291,12 +303,10 @@ export class PlayerData {
     if (!item) return { ok: false, reason: 'Unknown item.' };
     if (!this.inventory.includes(weaponId)) return { ok: false, reason: 'You do not own this weapon.' };
     if (this.level < item.requiredLevel) return { ok: false, reason: `Requires level ${item.requiredLevel}+.` };
-
     let slot;
     if (item.category === 'shield') slot = 'offHand';
     else slot = slotForCategory(item.category);
     if (!slot) return { ok: false, reason: 'This item cannot be equipped.' };
-
     this.inventory.splice(this.inventory.indexOf(weaponId), 1);
     if (this.equipment[slot]) this.inventory.push(this.equipment[slot]);
     this.equipment[slot] = weaponId;
@@ -400,6 +410,8 @@ export class PlayerData {
       poisoned: this.poisoned,
       quests: { ...this.quests },
       reputation: this.reputation,
+      boundAltarId: this.boundAltarId,
+      boundAltarZoneId: this.boundAltarZoneId,
     };
   }
 
@@ -422,6 +434,8 @@ export class PlayerData {
     if (typeof data.poisoned === 'boolean') this.poisoned = data.poisoned;
     if (data.quests && typeof data.quests === 'object') this.quests = { ...data.quests };
     if (typeof data.reputation === 'number') this.reputation = data.reputation;
+    if (typeof data.boundAltarId === 'string') this.boundAltarId = data.boundAltarId;
+    if (typeof data.boundAltarZoneId === 'string') this.boundAltarZoneId = data.boundAltarZoneId;
     if (data.equipment && typeof data.equipment === 'object') {
       this.equipment = { ...emptyEquipment(), ...data.equipment };
     } else if (typeof data.equippedId === 'string' && data.equippedId) {
