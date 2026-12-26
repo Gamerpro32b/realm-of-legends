@@ -363,7 +363,7 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     window.__connections = worldConnections;
     if (startZone) worldConnections.updateZone(startZone.id);
 
-    savannahSystem = new SavannahSystem(game, terrainSystem);
+    savannahSystem = new SavannahSystem(game, terrainSystem, collisionsSystem);
     game.addSystem(savannahSystem);
     window.__savannah = savannahSystem;
     savannahSystem.setActive(startZone?.id === 'golden_savannah');
