@@ -1,11 +1,6 @@
 import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 
-/**
- * FenceSystem — wattle fence around the village edge.
- * - Solid collision, with an opening at each gate.
- * - Instanced and distance-culled: only fence near the player is drawn.
- */
 export class FenceSystem {
   constructor(game, terrain, collisions, options = {}) {
     this.game = game;
@@ -25,7 +20,7 @@ export class FenceSystem {
   }
 
   async load() {
-    this._buildCollision();   // walls work even if the model fails to load
+    this._buildCollision();
 
     const gltf = await assetManager.load(this.modelPath);
     const tpl = gltf.scene;
@@ -43,7 +38,7 @@ export class FenceSystem {
       if (!o.isMesh) return;
       const g = o.geometry.clone();
       g.applyMatrix4(o.matrixWorld);
-      g.translate(-center.x, -box.min.y, -center.z);   // centre on origin, base at y=0
+      g.translate(-center.x, -box.min.y, -center.z);
       const inst = new THREE.InstancedMesh(g, o.material, this._placements.length);
       inst.castShadow = false;
       inst.receiveShadow = true;
@@ -68,9 +63,12 @@ export class FenceSystem {
       }
     };
     for (const fixed of [-H, H]) {
-      line('x', fixed, -H, -G);   // opening at the gate
+      // West/East walls — gate at Z ∈ [-G, G]
+      line('x', fixed, -H, -G);
       line('x', fixed, G, H);
-      line('z', fixed, -H, H);
+      // North/South walls — gate at X ∈ [-G, G]
+      line('z', fixed, -H, -G);
+      line('z', fixed, G, H);
     }
   }
 
@@ -82,8 +80,8 @@ export class FenceSystem {
     const sides = [
       { axis: 'x', fixed: -H, gap: true },
       { axis: 'x', fixed:  H, gap: true },
-      { axis: 'z', fixed: -H, gap: false },
-      { axis: 'z', fixed:  H, gap: false },
+      { axis: 'z', fixed: -H, gap: true },
+      { axis: 'z', fixed:  H, gap: true },
     ];
     for (const s of sides) {
       const ax = s.axis === 'x';
@@ -93,7 +91,7 @@ export class FenceSystem {
         const x2 = ax ? c + step / 2 : s.fixed, z2 = ax ? s.fixed : c + step / 2;
         const h1 = this.terrain.heightAt(x1, z1);
         const h2 = this.terrain.heightAt(x2, z2);
-        const tilt = Math.atan2(h2 - h1, step);   // follow the slope
+        const tilt = Math.atan2(h2 - h1, step);
         const yaw = this._alongZ
           ? Math.atan2(x2 - x1, z2 - z1)
           : Math.atan2(-(z2 - z1), x2 - x1);
@@ -113,9 +111,7 @@ export class FenceSystem {
     if (this._instances.length === 0) return;
 
     if (!this._player) {
-      this._player = this.game.systems.find(
-        (s) => s.position && s.input && s.constructor.name === 'PlayerSystem'
-      );
+      this._player = this.game.systems.find(s => s.__isPlayerSystem === true);
     }
     const px = this._player ? this._player.position.x : 0;
     const pz = this._player ? this._player.position.z : 0;
