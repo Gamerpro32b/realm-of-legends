@@ -1,12 +1,6 @@
 import * as THREE from 'three';
 import { ROAD_LINKS, RIVER_SEGMENTS, BRIDGES } from '../config/worldLayoutConfig.js';
 
-/**
- * WorldConnections — visible roads, river strips and wooden bridges.
- * - Built once on startup (no per-frame updates).
- * - Uses simple flat planes + instanced posts.
- * - Collisions NOT added — roads are walkable terrain decoration only.
- */
 export class WorldConnections {
   constructor(game, terrainSystem) {
     this.game = game;
@@ -18,27 +12,59 @@ export class WorldConnections {
     this._buildBridges();
   }
 
+  /**
+   * Build a terrain-hugging strip between two points.
+   * Subdivides into `segments` slices so the strip follows terrain height.
+   */
+  _buildStrip(mat, a, b, width, segments = 20) {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    const nx = -dz / len * (width / 2);
+    const nz =  dx / len * (width / 2);
+
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const cx = a.x + dx * t;
+      const cz = a.z + dz * t;
+      const lx = cx - nx, lz = cz - nz;
+      const rx = cx + nx, rz = cz + nz;
+      const ly = this.terrain.heightAt(lx, lz) + 0.06;
+      const ry = this.terrain.heightAt(rx, rz) + 0.06;
+      positions.push(lx, ly, lz, rx, ry, rz);
+      uvs.push(0, t, 1, t);
+
+      if (i < segments) {
+        const i0 = i * 2;
+        indices.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+  }
+
   _buildRoads() {
     const roadMat = new THREE.MeshStandardMaterial({
       color: 0x8a5a2b, roughness: 0.95, metalness: 0.0,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     });
-
     for (const road of ROAD_LINKS) {
-      const points = road.waypoints.map(w => new THREE.Vector3(w.x, 0, w.z));
-      for (let i = 0; i < points.length - 1; i++) {
-        const a = points[i], b = points[i + 1];
-        const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
-        const len = a.distanceTo(b);
-        const angle = Math.atan2(b.x - a.x, b.z - a.z);
-
-        const geo = new THREE.PlaneGeometry(road.width, len);
-        const mesh = new THREE.Mesh(geo, roadMat);
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.rotation.z = -angle;
-        mesh.position.copy(mid);
-        mesh.position.y = this.terrain.heightAt(mid.x, mid.z) + 0.05;
-        mesh.receiveShadow = true;
-        this.group.add(mesh);
+      for (let i = 0; i < road.waypoints.length - 1; i++) {
+        this._buildStrip(roadMat, road.waypoints[i], road.waypoints[i + 1], road.width, 24);
       }
     }
   }
@@ -48,21 +74,9 @@ export class WorldConnections {
       color: 0x3a6a8a, transparent: true, opacity: 0.85,
       roughness: 0.35, metalness: 0.1,
     });
-
     for (const river of RIVER_SEGMENTS) {
       for (let i = 0; i < river.points.length - 1; i++) {
-        const a = river.points[i], b = river.points[i + 1];
-        const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-        const len = Math.hypot(b.x - a.x, b.z - a.z);
-        const angle = Math.atan2(b.x - a.x, b.z - a.z);
-
-        const geo = new THREE.PlaneGeometry(river.width, len);
-        const mesh = new THREE.Mesh(geo, waterMat);
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.rotation.z = -angle;
-        mesh.position.set(mid.x, 0.15, mid.z);
-        mesh.position.y = this.terrain.heightAt(mid.x, mid.z) + 0.1;
-        this.group.add(mesh);
+        this._buildStrip(waterMat, river.points[i], river.points[i + 1], river.width, 20);
       }
     }
   }
@@ -80,7 +94,6 @@ export class WorldConnections {
       deck.receiveShadow = true;
       group.add(deck);
 
-      // 4 posts (2 each side)
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.2, 6), postMat);
@@ -89,8 +102,6 @@ export class WorldConnections {
           group.add(post);
         }
       }
-
-      // 2 rails
       for (const sx of [-1, 1]) {
         const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, b.length), woodMat);
         rail.position.set(sx * (b.width / 2 - 0.15), y + 1.0, 0);
