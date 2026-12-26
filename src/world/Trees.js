@@ -2,11 +2,6 @@ import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 import { makeCheapTree } from './LODHelper.js';
 
-/**
- * TreeSystem — instanced LOD trees with wind-safe geometry.
- * Village core (radius 65m around 0,0): only 4 trees.
- * Outside: remaining trees up to total count.
- */
 export class TreeSystem {
   constructor(game, terrainSystem, options = {}) {
     this.game = game;
@@ -15,7 +10,8 @@ export class TreeSystem {
     this.count      = options.count      ?? 40;
     this.areaSize   = options.areaSize   ?? 180;
     this.minSpacing = options.minSpacing ?? 8;
-    this.modelPath  = options.modelPath  ?? '/models/CommonTree_1_lite.glb';
+    this.modelPathVillage  = options.modelPathVillage  ?? '/models/CommonTree_1_lite.glb';
+    this.modelPathSavannah = options.modelPathSavannah ?? '/models/savannah/acacia.glb';
 
     this.collisionRadius = options.collisionRadius ?? 1.0;
     this.collisions = options.collisions ?? null;
@@ -29,6 +25,7 @@ export class TreeSystem {
 
     this.centerX = 0;
     this.centerZ = 0;
+    this.zoneId = 'starting_village';
 
     this.template = null;
     this._placements = [];
@@ -40,8 +37,22 @@ export class TreeSystem {
   }
 
   async load() {
+    await this._loadForZone('starting_village');
+  }
+
+  async setZone(zoneId) {
+    if (zoneId === this.zoneId) return;
+    await this._loadForZone(zoneId);
+    this.recenterAt(this.centerX, this.centerZ);
+  }
+
+  async _loadForZone(zoneId) {
+    this.zoneId = zoneId;
+    const path = zoneId === 'golden_savannah' ? this.modelPathSavannah : this.modelPathVillage;
     try {
-      const gltf = await assetManager.load(this.modelPath);
+      // Dispose old instances + template
+      this._disposeInstances();
+      const gltf = await assetManager.load(path);
       this.template = gltf.scene;
       this.template.updateMatrixWorld(true);
       this.template.traverse((o) => {
@@ -56,7 +67,6 @@ export class TreeSystem {
       const cheap = makeCheapTree();
       cheap.updateMatrixWorld(true);
       const lod1Height = this._measureHeightAfterDequant(cheap);
-
       this._lod0BakeScale = lod1Height / lod0Height;
 
       this._generatePlacements(this.centerX, this.centerZ);
@@ -65,8 +75,17 @@ export class TreeSystem {
       this._registerCollisions();
       this._applyCulling();
     } catch (err) {
-      console.error('[TreeSystem] Failed:', this.modelPath, err);
+      console.error('[TreeSystem] Failed:', path, err);
     }
+  }
+
+  _disposeInstances() {
+    for (const inst of [...this._lod0Instances, ...this._lod1Instances]) {
+      if (inst.parent) inst.parent.remove(inst);
+      inst.geometry.dispose();
+    }
+    this._lod0Instances = [];
+    this._lod1Instances = [];
   }
 
   _dequantGeo(geo) {
@@ -74,21 +93,13 @@ export class TreeSystem {
     const pos = g.getAttribute('position');
     if (pos && pos.normalized) {
       const arr = new Float32Array(pos.count * 3);
-      for (let i = 0; i < pos.count; i++) {
-        arr[i*3+0] = pos.getX(i);
-        arr[i*3+1] = pos.getY(i);
-        arr[i*3+2] = pos.getZ(i);
-      }
+      for (let i = 0; i < pos.count; i++) { arr[i*3]=pos.getX(i); arr[i*3+1]=pos.getY(i); arr[i*3+2]=pos.getZ(i); }
       g.setAttribute('position', new THREE.BufferAttribute(arr, 3, false));
     }
     const nrm = g.getAttribute('normal');
     if (nrm && nrm.normalized) {
       const arr = new Float32Array(nrm.count * 3);
-      for (let i = 0; i < nrm.count; i++) {
-        arr[i*3+0] = nrm.getX(i);
-        arr[i*3+1] = nrm.getY(i);
-        arr[i*3+2] = nrm.getZ(i);
-      }
+      for (let i = 0; i < nrm.count; i++) { arr[i*3]=nrm.getX(i); arr[i*3+1]=nrm.getY(i); arr[i*3+2]=nrm.getZ(i); }
       g.setAttribute('normal', new THREE.BufferAttribute(arr, 3, false));
     }
     for (const name of ['uv', 'uv2', 'color']) {
@@ -96,11 +107,7 @@ export class TreeSystem {
       if (a && a.normalized) {
         const itemSize = a.itemSize;
         const arr = new Float32Array(a.count * itemSize);
-        for (let i = 0; i < a.count; i++) {
-          for (let k = 0; k < itemSize; k++) {
-            arr[i * itemSize + k] = a.getComponent(i, k);
-          }
-        }
+        for (let i = 0; i < a.count; i++) for (let k = 0; k < itemSize; k++) arr[i*itemSize+k]=a.getComponent(i,k);
         g.setAttribute(name, new THREE.BufferAttribute(arr, itemSize, false));
       }
     }
@@ -139,8 +146,7 @@ export class TreeSystem {
       const z = cz + (Math.random() - 0.5) * this.areaSize;
       const distSq = x * x + z * z;
 
-      const inVillage = (cx === 0 && cz === 0) ? distSq < villageSq : false;
-
+      const inVillage = (this.zoneId === 'starting_village') ? distSq < villageSq : false;
       if (inVillage && villagePlaced >= villageTarget) continue;
       if (!inVillage && outsidePlaced >= outsideTarget) continue;
 
@@ -156,8 +162,7 @@ export class TreeSystem {
       const rotY = Math.random() * Math.PI * 2;
       places.push({ x, y, z, scale, rotY });
 
-      if (inVillage) villagePlaced++;
-      else outsidePlaced++;
+      if (inVillage) villagePlaced++; else outsidePlaced++;
     }
     this._placements = places;
   }
@@ -171,9 +176,7 @@ export class TreeSystem {
     for (const mesh of meshes) {
       const geo = this._dequantGeo(mesh.geometry);
       geo.applyMatrix4(mesh.matrixWorld);
-      geo.applyMatrix4(new THREE.Matrix4().makeScale(
-        this._lod0BakeScale, this._lod0BakeScale, this._lod0BakeScale
-      ));
+      geo.applyMatrix4(new THREE.Matrix4().makeScale(this._lod0BakeScale, this._lod0BakeScale, this._lod0BakeScale));
       geo.computeBoundingBox();
       geo.computeBoundingSphere();
 
@@ -212,35 +215,26 @@ export class TreeSystem {
 
   _registerCollisions() {
     if (!this.collisions) return;
-    for (const p of this._placements) {
-      this.collisions.addObstacle(p.x, p.z, this.collisionRadius * p.scale);
-    }
+    for (const p of this._placements) this.collisions.addObstacle(p.x, p.z, this.collisionRadius * p.scale);
   }
 
   _applyCulling() {
     if (this._lod0Instances.length === 0 && this._lod1Instances.length === 0) return;
-
-    const player = this.game.systems.find(s => s.position && s.input && s.constructor.name === 'PlayerSystem');
+    const player = this.game.systems.find(s => s.__isPlayerSystem === true);
     const px = player ? player.position.x : 0;
     const pz = player ? player.position.z : 0;
-
     const lod0Sq = this.lod0Dist * this.lod0Dist;
     const lod1Sq = this.lod1Dist * this.lod1Dist;
 
-    let n0 = 0;
-    let n1 = 0;
-
+    let n0 = 0, n1 = 0;
     for (const p of this._placements) {
-      const dx = p.x - px;
-      const dz = p.z - pz;
+      const dx = p.x - px, dz = p.z - pz;
       const distSq = dx * dx + dz * dz;
       if (distSq > lod1Sq) continue;
-
       this._dummy.position.set(p.x, p.y, p.z);
       this._dummy.rotation.set(0, p.rotY, 0);
       this._dummy.scale.setScalar(p.scale);
       this._dummy.updateMatrix();
-
       if (distSq <= lod0Sq) {
         for (const inst of this._lod0Instances) inst.setMatrixAt(n0, this._dummy.matrix);
         n0++;
@@ -249,15 +243,8 @@ export class TreeSystem {
         n1++;
       }
     }
-
-    for (const inst of this._lod0Instances) {
-      inst.count = n0;
-      inst.instanceMatrix.needsUpdate = true;
-    }
-    for (const inst of this._lod1Instances) {
-      inst.count = n1;
-      inst.instanceMatrix.needsUpdate = true;
-    }
+    for (const inst of this._lod0Instances) { inst.count = n0; inst.instanceMatrix.needsUpdate = true; }
+    for (const inst of this._lod1Instances) { inst.count = n1; inst.instanceMatrix.needsUpdate = true; }
   }
 
   recenterAt(cx, cz) {

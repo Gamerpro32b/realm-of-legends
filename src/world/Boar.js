@@ -11,10 +11,8 @@ export class Boar {
     this.def = def;
     this.audio = null;
 
-    this.spawnX = x;
-    this.spawnZ = z;
-    this.homeX = x;
-    this.homeZ = z;
+    this.spawnX = x; this.spawnZ = z;
+    this.homeX = x; this.homeZ = z;
 
     this.hp = def.maxHp;
     this.alive = true;
@@ -29,6 +27,7 @@ export class Boar {
     this._alertTimer = 0;
     this._hitFlash = 0;
     this._cullDistanceSq = 35 * 35;
+    this._active = true;
 
     this.position = new THREE.Vector3(x, terrainSystem.heightAt(x, z), z);
     this.rotationY = Math.random() * Math.PI * 2;
@@ -51,9 +50,7 @@ export class Boar {
       this.model.position.copy(this.position);
       this.model.traverse((o) => {
         if (o.isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
-          o.frustumCulled = false;
+          o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
           if (o.material) {
             o.material = o.material.clone();
             this._materials.push(o.material);
@@ -61,7 +58,6 @@ export class Boar {
         }
       });
       this.game.scene.add(this.model);
-
       if (gltf.animations && gltf.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(this.model);
         gltf.animations.forEach((clip) => {
@@ -69,9 +65,7 @@ export class Boar {
         });
         this._play('idle');
       }
-    } catch (err) {
-      console.error('[Boar] failed to load', err);
-    }
+    } catch (err) { console.error('[Boar] failed to load', err); }
   }
 
   _play(name) {
@@ -85,7 +79,7 @@ export class Boar {
   }
 
   takeDamage(amount) {
-    if (!this.alive) return;
+    if (!this.alive || !this._active) return;
     this.hp = Math.max(0, this.hp - amount);
     this._hitFlash = 0.15;
     if (this.audio) this.audio.playSfx('armorHit');
@@ -100,7 +94,6 @@ export class Boar {
     this._deathTimer = 0.8;
     if (this.model) this.model.rotation.z = Math.PI / 2;
     if (this.audio) this.audio.playSfx('bodyFall');
-
     if (!this._rewarded) {
       this._rewarded = true;
       const pd = this.combat && this.combat.data;
@@ -114,8 +107,14 @@ export class Boar {
     }
   }
 
+  setActive(active) {
+    this._active = !!active;
+    if (this.model) this.model.visible = this._active && this.alive;
+  }
+
   update(delta, playerPos) {
     if (!this.model) return;
+    if (!this._active) { if (this.model.visible) this.model.visible = false; return; }
 
     const dx = playerPos.x - this.position.x;
     const dz = playerPos.z - this.position.z;
@@ -125,7 +124,7 @@ export class Boar {
       if (this.model.visible) this.model.visible = false;
       return;
     }
-    if (!this.model.visible) this.model.visible = true;
+    if (!this.model.visible && this.alive) this.model.visible = true;
 
     if (this._hitFlash > 0) {
       this._hitFlash -= delta;
@@ -136,10 +135,7 @@ export class Boar {
     if (!this.alive) {
       if (this._deathTimer > 0) {
         this._deathTimer -= delta;
-        if (this._deathTimer <= 0) {
-          this.model.visible = false;
-          this._respawnTimer = this.def.respawnSec;
-        }
+        if (this._deathTimer <= 0) { this.model.visible = false; this._respawnTimer = this.def.respawnSec; }
       } else {
         this._respawnTimer -= delta;
         if (this._respawnTimer <= 0) this._respawn();
@@ -149,7 +145,6 @@ export class Boar {
     }
 
     if (this._attackCooldown > 0) this._attackCooldown -= delta;
-
     const dist = Math.sqrt(distSq);
     const distFromHome = Math.hypot(this.position.x - this.homeX, this.position.z - this.homeZ);
 
@@ -209,9 +204,7 @@ export class Boar {
             if (this.combat) this.combat.enemyHitPlayer(dmg);
           }
           this._attackTimer = 0.25;
-        } else if (this._attackTimer <= 0) {
-          this.state = 'chase';
-        }
+        } else if (this._attackTimer <= 0) this.state = 'chase';
         break;
       }
       case 'return': {
@@ -241,7 +234,7 @@ export class Boar {
     this._attackCooldown = 0;
     this.position.set(this.spawnX, this.terrain.heightAt(this.spawnX, this.spawnZ), this.spawnZ);
     if (this.model) {
-      this.model.visible = true;
+      this.model.visible = this._active;
       this.model.rotation.z = 0;
       this.model.position.copy(this.position);
     }

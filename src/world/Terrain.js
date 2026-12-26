@@ -1,11 +1,6 @@
 import * as THREE from 'three';
 import { ZONES } from '../config/zonesConfig.js';
 
-/**
- * TerrainSystem — 200x200 procedural terrain.
- * Path mask is BAKED once into a 512x512 canvas texture with wobbly paths,
- * irregular plaza, and soft blurred edges. Shader only samples textures.
- */
 export class TerrainSystem {
   constructor(game, options = {}) {
     this.game = game;
@@ -17,11 +12,13 @@ export class TerrainSystem {
     this.centerZ = options.centerZ ?? 0;
 
     this.currentZoneConfig = ZONES.starting_village.terrain;
+    this.currentZoneId = 'starting_village';
     this.villageRadius = 40;
     this.villageFlatY  = 2.5;
     this.pads = [];
 
     this._loaded = false;
+    this._loader = new THREE.TextureLoader();
     this._build();
   }
 
@@ -39,9 +36,7 @@ export class TerrainSystem {
     geo.computeBoundingSphere();
 
     const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 1.0,
-      metalness: 0.0,
+      color: 0xffffff, roughness: 1.0, metalness: 0.0,
     });
 
     this._uniforms = {
@@ -125,10 +120,9 @@ export class TerrainSystem {
     this.mesh.castShadow = false;
     this.game.scene.add(this.mesh);
 
-    this._loadTextures();
+    this._loadTextures(this.currentZoneId);
   }
 
-  /** Bake path mask to a 512x512 canvas texture (once at startup) */
   _bakeMaskTexture() {
     const s = 512;
     const c = document.createElement('canvas');
@@ -197,39 +191,57 @@ export class TerrainSystem {
     return tex;
   }
 
-  _loadTextures() {
-    const loader = new THREE.TextureLoader();
-    const gBase = '/assets/zones/starting_village/terrain/grass/';
-    const pBase = '/assets/zones/starting_village/terrain/paving/';
+  /** Load terrain textures from the given zone folder. Falls back to village. */
+  _loadTextures(zoneId) {
+    this.currentZoneId = zoneId;
+    const loader = this._loader;
     const load = (url) => new Promise((res) => loader.load(url, res, undefined, () => res(null)));
 
-    Promise.all([
-      load(gBase + 'color.webp'),
-      load(gBase + 'rough.webp'),
-      load(pBase + 'color.webp'),
-      load(pBase + 'rough.webp'),
-    ]).then(([gc, gr, pc, pr]) => {
-      if (!gc || !gr || !pc || !pr) {
-        console.warn('[TerrainSystem] A terrain texture failed to load');
-        return;
-      }
-      const setup = (t, srgb) => {
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.anisotropy = 4;
-        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-        t.needsUpdate = true;
-      };
-      setup(gc, true);  setup(gr, false);
-      setup(pc, true);  setup(pr, false);
+    const tryZone = async (zid) => {
+      const gBase = `/assets/zones/${zid}/terrain/grass/`;
+      const sBase = `/assets/zones/${zid}/terrain/soil/`;
+      const pBase = `/assets/zones/${zid}/terrain/paving/`;
+      const [gc, gr, sc, sr, pc, pr] = await Promise.all([
+        load(gBase + 'color.webp'), load(gBase + 'rough.webp'),
+        load(sBase + 'color.webp'), load(sBase + 'rough.webp'),
+        load(pBase + 'color.webp'), load(pBase + 'rough.webp'),
+      ]);
+      // For zones without paving/soil we reuse grass for "paving" slot so the shader still works.
+      return { gc, gr, pc: pc || sc || gc, pr: pr || sr || gr };
+    };
 
-      this._uniforms.uGrassColor.value = gc;
-      this._uniforms.uGrassRough.value = gr;
-      this._uniforms.uPavingColor.value = pc;
-      this._uniforms.uPavingRough.value = pr;
+    tryZone(zoneId).then((t) => {
+      if (!t.gc || !t.gr) {
+        if (zoneId !== 'starting_village') return tryZone('starting_village');
+        console.warn('[TerrainSystem] A terrain texture failed to load');
+        return null;
+      }
+      return t;
+    }).then((t) => {
+      if (!t) return;
+      const setup = (tex, srgb) => {
+        if (!tex) return;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 4;
+        if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+      };
+      setup(t.gc, true); setup(t.gr, false);
+      setup(t.pc, true); setup(t.pr, false);
+
+      this._uniforms.uGrassColor.value = t.gc;
+      this._uniforms.uGrassRough.value = t.gr;
+      this._uniforms.uPavingColor.value = t.pc;
+      this._uniforms.uPavingRough.value = t.pr;
       this._uniforms.uHasTextures.value = 1.0;
       this._loaded = true;
-      console.log('[TerrainSystem] Blended grass + paving loaded (mask texture)');
+      console.log('[TerrainSystem] Loaded textures for', this.currentZoneId);
     });
+  }
+
+  setZone(zoneId) {
+    if (zoneId === this.currentZoneId) return;
+    this._loadTextures(zoneId);
   }
 
   addPad(x, z, radius, y, fade = 6) {

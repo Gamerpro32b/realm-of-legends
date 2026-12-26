@@ -152,6 +152,17 @@ const chunkManager = new ChunkManager(game, {
   collisions: collisionsSystem, zones: zoneSystem,
 }, { triggerMargin: 4 });
 
+function applyZoneToSystems(zoneId) {
+  terrainSystem.setZone(zoneId);
+  treeSystem.setZone(zoneId);
+  rockSystem.setZone(zoneId);
+  grassSystem.setZone(zoneId);
+  if (worldConnections) worldConnections.updateZone(zoneId);
+  if (savannahSystem) savannahSystem.setActive(zoneId === 'golden_savannah');
+  const inVillage = zoneId === 'starting_village';
+  for (const b of boars) b.setActive(inVillage);
+}
+
 chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   if (inventoryUI.open) inventoryUI.close();
   if (shopUI.open) shopUI.close();
@@ -182,8 +193,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
     zoneSystem.currentZone = nextZone;
     zoneSystem.showZoneBanner(nextZone);
     audioManager.updateZone(nextZone.id);
-    if (worldConnections) worldConnections.updateZone(nextZone.id);
-    if (savannahSystem) savannahSystem.setActive(nextZone.id === 'golden_savannah');
+    applyZoneToSystems(nextZone.id);
     const allowed = zoneSystem.getAllowedWeather();
     if (!allowed.includes(weatherSystem.state)) {
       const fallback = allowed[0] || 'clear';
@@ -317,6 +327,7 @@ const debugSystem = {
       `<span style="color:${fpsColor}">FPS: ${fpsData.fps.toFixed(0)} (avg ${fpsData.avgFps.toFixed(0)}, min ${fpsData.minFps.toFixed(0)})</span>\n` +
       `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
       `time: ${timeStr}\n` +
+      `zone: ${zoneSystem.zoneId}\n` +
       `player: (${playerSystem.position.x.toFixed(1)}, ${playerSystem.position.z.toFixed(1)})\n` +
       `gold: ${playerData.gold}  lv: ${playerData.level}  hp: ${Math.round(playerData.health)}/${playerData.maxHealth}  sta: ${Math.round(playerData.stamina)}/${playerData.maxStamina}\n` +
       `hunger: ${Math.round(playerData.hunger)}/${playerData.maxHunger}\n` +
@@ -356,6 +367,8 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     game.addSystem(savannahSystem);
     window.__savannah = savannahSystem;
     savannahSystem.setActive(startZone?.id === 'golden_savannah');
+
+    applyZoneToSystems(startZone?.id || 'starting_village');
 
     playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
   } catch (err) { console.error('[main] Startup failed (continuing anyway):', err); }
