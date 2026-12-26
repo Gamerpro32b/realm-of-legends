@@ -159,10 +159,10 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
   playerSystem.input.x = 0; playerSystem.input.y = 0;
   loading.animateProgress(1400, () => {
-    // Spawn at the entrance of the new zone, based on exit direction.
     const d = chunkManager.lastDirection || { x: 0, z: 0 };
-    const safeHalfW = (nextZone.width || 200) / 2 - 10;
-    const safeHalfD = (nextZone.depth || 200) / 2 - 10;
+    // 80 m from center = ~10–15 m inside the playable patch
+    const safeHalfW = 80;
+    const safeHalfD = 80;
     const tx = nextZone.x - d.x * safeHalfW;
     const tz = nextZone.z - d.z * safeHalfD;
 
