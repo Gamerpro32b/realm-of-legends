@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { ROAD_LINKS, ZONE_CENTERS } from '../config/worldLayoutConfig.js';
 
 export class WorldConnections {
@@ -11,15 +13,23 @@ export class WorldConnections {
 
     this._buildRoads();
     this._gateClones = [];
+
+    // Loader with Meshopt + KTX2 support for gate.glb (uses basisu textures)
     this._loader = new GLTFLoader();
+    this._loader.setMeshoptDecoder(MeshoptDecoder);
+    const ktx2 = new KTX2Loader();
+    ktx2.setTranscoderPath('/models/ktx2/');
+    ktx2.detectSupport(game.renderer);
+    this._loader.setKTX2Loader(ktx2);
+
     this._computeGatePositions();
     this._loadGateModel();
   }
 
-  // ---------- ROADS ----------
   _buildStrip(mat, a, b, width, segments = 24) {
     const dx = b.x - a.x, dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
+    if (len < 0.01) return;
     const nx = -dz / len * (width / 2);
     const nz =  dx / len * (width / 2);
     const positions = [], uvs = [], indices = [];
@@ -49,6 +59,16 @@ export class WorldConnections {
     this.group.add(mesh);
   }
 
+  _clampEndpoint(p, nearZoneId) {
+    const c = ZONE_CENTERS[nearZoneId];
+    if (!c) return p;
+    const dx = p.x - c.x, dz = p.z - c.z;
+    const d = Math.hypot(dx, dz);
+    const half = c.radius - 4;
+    if (d <= half) return p;
+    return { x: c.x + dx / d * half, z: c.z + dz / d * half };
+  }
+
   _buildRoads() {
     const roadMat = new THREE.MeshStandardMaterial({
       color: 0x8a5a2b, roughness: 0.95, metalness: 0.0,
@@ -56,14 +76,14 @@ export class WorldConnections {
     });
     for (const road of ROAD_LINKS) {
       for (let i = 0; i < road.waypoints.length - 1; i++) {
-        this._buildStrip(roadMat, road.waypoints[i], road.waypoints[i + 1], road.width, 24);
+        const a = this._clampEndpoint(road.waypoints[i], road.from);
+        const b = this._clampEndpoint(road.waypoints[i + 1], road.to);
+        this._buildStrip(roadMat, a, b, road.width, 24);
       }
     }
   }
 
-  // ---------- GATES ----------
   _computeGatePositions() {
-    // One gate at each zone end of each road → 2 gates per road → 8 gates total in ring.
     const gatePositions = [];
     for (const road of ROAD_LINKS) {
       const a = ZONE_CENTERS[road.from];
@@ -72,18 +92,9 @@ export class WorldConnections {
       const dx = b.x - a.x, dz = b.z - a.z;
       const len = Math.hypot(dx, dz) || 1;
       const nx = dx / len, nz = dz / len;
-
-      // Gate near each zone's boundary, toward the road
-      const dA = 75, dB = 75;
-
-      gatePositions.push({
-        x: a.x + nx * dA, z: a.z + nz * dA,
-        rotationY: Math.atan2(nx, nz),
-      });
-      gatePositions.push({
-        x: b.x - nx * dB, z: b.z - nz * dB,
-        rotationY: Math.atan2(-nx, -nz),
-      });
+      const dist = 88;
+      gatePositions.push({ x: a.x + nx * dist, z: a.z + nz * dist, rotationY: Math.atan2(nx, nz) });
+      gatePositions.push({ x: b.x - nx * dist, z: b.z - nz * dist, rotationY: Math.atan2(-nx, -nz) });
     }
     this._gatePositions = gatePositions;
   }
