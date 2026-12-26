@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ROAD_LINKS, RIVER_SEGMENTS, BRIDGES } from '../config/worldLayoutConfig.js';
+import { ROAD_LINKS } from '../config/worldLayoutConfig.js';
 
 export class WorldConnections {
   constructor(game, terrainSystem) {
@@ -8,15 +8,9 @@ export class WorldConnections {
     this.group = new THREE.Group();
     this.game.scene.add(this.group);
     this._buildRoads();
-    this._buildRivers();
-    this._buildBridges();
   }
 
-  /**
-   * Build a terrain-hugging strip between two points.
-   * Subdivides into `segments` slices so the strip follows terrain height.
-   */
-  _buildStrip(mat, a, b, width, segments = 20) {
+  _buildStrip(mat, a, b, width, segments = 24) {
     const dx = b.x - a.x;
     const dz = b.z - a.z;
     const len = Math.hypot(dx, dz);
@@ -66,51 +60,6 @@ export class WorldConnections {
       for (let i = 0; i < road.waypoints.length - 1; i++) {
         this._buildStrip(roadMat, road.waypoints[i], road.waypoints[i + 1], road.width, 24);
       }
-    }
-  }
-
-  _buildRivers() {
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x3a6a8a, transparent: true, opacity: 0.85,
-      roughness: 0.35, metalness: 0.1,
-    });
-    for (const river of RIVER_SEGMENTS) {
-      for (let i = 0; i < river.points.length - 1; i++) {
-        this._buildStrip(waterMat, river.points[i], river.points[i + 1], river.width, 20);
-      }
-    }
-  }
-
-  _buildBridges() {
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x5a3a1e, roughness: 0.9 });
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x3a2414, roughness: 0.95 });
-
-    for (const b of BRIDGES) {
-      const group = new THREE.Group();
-      const y = this.terrain.heightAt(b.position.x, b.position.z) + 0.3;
-
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(b.width, 0.15, b.length), woodMat);
-      deck.position.y = y;
-      deck.receiveShadow = true;
-      group.add(deck);
-
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.2, 6), postMat);
-          post.position.set(sx * (b.width / 2 - 0.15), y + 0.6, sz * (b.length / 2 - 0.4));
-          post.castShadow = true;
-          group.add(post);
-        }
-      }
-      for (const sx of [-1, 1]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, b.length), woodMat);
-        rail.position.set(sx * (b.width / 2 - 0.15), y + 1.0, 0);
-        group.add(rail);
-      }
-
-      group.position.set(b.position.x, 0, b.position.z);
-      group.rotation.y = b.rotationY;
-      this.group.add(group);
     }
   }
 

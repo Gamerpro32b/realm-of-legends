@@ -8,7 +8,7 @@ export class VirtualJoystick {
   _build() {
     this.outer = document.createElement('div');
     Object.assign(this.outer.style, {
-      position: 'fixed', left: '60px', bottom: '140px',
+      position: 'fixed', left: '40px', bottom: '60px',
       width: '150px', height: '150px', borderRadius: '50%',
       background: 'rgba(0,0,0,0.25)',
       border: '2px solid rgba(184,138,56,0.6)',
@@ -82,10 +82,9 @@ export class VirtualJoystick {
     if (dist > R) { dx = dx / dist * R; dy = dy / dist * R; }
     this.inner.style.left = (50 + dx / R * 50) + '%';
     this.inner.style.top = (50 + dy / R * 50) + '%';
-    // Immediate response — no smoothing lag
     const gain = 1.15;
     this.x = (dx / R) * gain;
-    this.y = -(dy / R) * gain; // Y up in game, down in screen
+    this.y = -(dy / R) * gain;
   }
 
   update() {}
