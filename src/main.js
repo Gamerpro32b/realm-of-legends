@@ -159,8 +159,13 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
   playerSystem.input.x = 0; playerSystem.input.y = 0;
   loading.animateProgress(1400, () => {
-    const tx = nextZone.x + (Math.random() - 0.5) * 20;
-    const tz = nextZone.z + (Math.random() - 0.5) * 20;
+    // Spawn at the entrance of the new zone, based on exit direction.
+    const d = chunkManager.lastDirection || { x: 0, z: 0 };
+    const safeHalfW = (nextZone.width || 200) / 2 - 10;
+    const safeHalfD = (nextZone.depth || 200) / 2 - 10;
+    const tx = nextZone.x - d.x * safeHalfW;
+    const tz = nextZone.z - d.z * safeHalfD;
+
     playerSystem.position.x = tx; playerSystem.position.z = tz;
     playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
     if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
@@ -335,7 +340,6 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }
-    // Roads / rivers / bridges — visual only, built once
     const worldConnections = new WorldConnections(game, terrainSystem);
     game.addSystem(worldConnections);
     window.__connections = worldConnections;

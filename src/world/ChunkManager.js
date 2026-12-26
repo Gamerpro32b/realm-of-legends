@@ -1,8 +1,9 @@
 /**
- * ChunkManager — Zone Gate Manager (RPG Village layout).
- * Detects when the player reaches the safe edge of the current zone patch
- * and triggers the loading screen to move into the adjacent zone.
- * Keeps the player safely inside the 200x200 terrain patch.
+ * ChunkManager — Zone Gate Manager.
+ * - Detects when the player reaches a zone's safe boundary.
+ * - Stores the exit direction so main.js can place the player at the
+ *   matching entrance of the next zone.
+ * - Clamps the player back if no zone exists in that direction.
  */
 export class ChunkManager {
   constructor(game, systems, options = {}) {
@@ -11,12 +12,12 @@ export class ChunkManager {
 
     this.triggerMargin = options.triggerMargin ?? 4;
 
-    this.villageEntranceZ = options.villageEntranceZ ?? -88;
-    this.villageNorthExitZ = options.villageNorthExitZ ?? 88;
-
     this._player = null;
     this._cooldown = 0;
     this._loading = false;
+
+    // Direction the player exited in: { x: -1|0|1, z: -1|0|1 }
+    this.lastDirection = { x: 0, z: 0 };
   }
 
   update(delta, _elapsed) {
@@ -53,6 +54,7 @@ export class ChunkManager {
     if ((dirX !== 0 || dirZ !== 0) && this._cooldown <= 0) {
       const nextZone = this._findNextZone(z, dirX, dirZ);
       if (nextZone) {
+        this.lastDirection = { x: dirX, z: dirZ };
         this._loading = true;
         this._cooldown = 3.0;
         if (this.onZoneBoundary) this.onZoneBoundary(nextZone, z);
