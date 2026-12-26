@@ -159,12 +159,16 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
   playerSystem.input.x = 0; playerSystem.input.y = 0;
   loading.animateProgress(1400, () => {
-    const d = chunkManager.lastDirection || { x: 0, z: 0 };
-    // 80 m from center = ~10–15 m inside the playable patch
-    const safeHalfW = 80;
-    const safeHalfD = 80;
-    const tx = nextZone.x - d.x * safeHalfW;
-    const tz = nextZone.z - d.z * safeHalfD;
+    // Compute entrance position from prev→next zone centers (works for any direction)
+    const cxPrev = prevZone.x, czPrev = prevZone.z;
+    const cxNext = nextZone.x, czNext = nextZone.z;
+    const dx = cxNext - cxPrev, dz = czNext - czPrev;
+    const len = Math.hypot(dx, dz) || 1;
+    const nx = dx / len, nz = dz / len;
+    // 80 m from next zone center toward previous zone = right at the entrance edge
+    const safeHalf = 80;
+    const tx = nextZone.x - nx * safeHalf;
+    const tz = nextZone.z - nz * safeHalf;
 
     playerSystem.position.x = tx; playerSystem.position.z = tz;
     playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
