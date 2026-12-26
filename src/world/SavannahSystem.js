@@ -9,20 +9,11 @@ import {
   HUNTER_CAMP, CAVE_ENTRANCE,
 } from '../data/savannahLayout.js';
 
-/**
- * SavannahSystem — Golden Savannah environment.
- * - Uses real GLB props you downloaded (acacia, rock, camp, cave).
- * - Waterhole + dry riverbed are flat textured discs (landscape surface,
- *   not big 3D structures — matches rule).
- * - Terrain textures for savannah zone live in
- *   public/assets/zones/golden_savannah/terrain/soil|grass/.
- *   TerrainSystem loads them via its existing 'grass/color.webp' convention
- *   → we simply ensured those files exist in the savannah zone folder.
- */
 export class SavannahSystem {
-  constructor(game, terrainSystem) {
+  constructor(game, terrainSystem, collisionsSystem) {
     this.game = game;
     this.terrain = terrainSystem;
+    this.collisions = collisionsSystem;
     this.group = new THREE.Group();
     this.game.scene.add(this.group);
 
@@ -48,8 +39,8 @@ export class SavannahSystem {
 
       this._placeAcacias(acaciaGltf.scene);
       this._placeRocks(rockGltf.scene);
-      this._placeSingle(campGltf.scene, HUNTER_CAMP.x, HUNTER_CAMP.z, HUNTER_CAMP.rotationY, 1.0);
-      this._placeSingle(caveGltf.scene, CAVE_ENTRANCE.x, CAVE_ENTRANCE.z, CAVE_ENTRANCE.rotationY, 1.0);
+      this._placeSingle(campGltf.scene, HUNTER_CAMP.x, HUNTER_CAMP.z, HUNTER_CAMP.rotationY, 1.0, 1.2);
+      this._placeSingle(caveGltf.scene, CAVE_ENTRANCE.x, CAVE_ENTRANCE.z, CAVE_ENTRANCE.rotationY, 1.0, 1.5);
 
       this._placeWaterhole();
       this._placeDryBed();
@@ -68,8 +59,10 @@ export class SavannahSystem {
       const y = this.terrain.heightAt(p.x, p.z);
       c.position.set(p.x, y, p.z);
       c.rotation.y = Math.random() * Math.PI * 2;
-      c.scale.setScalar(0.85 + Math.random() * 0.35);
+      const s = 0.85 + Math.random() * 0.35;
+      c.scale.setScalar(s);
       this.group.add(c);
+      if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.2 * s, 'acacia');
     }
   }
 
@@ -83,10 +76,11 @@ export class SavannahSystem {
       const s = p.scale ?? 1;
       c.scale.setScalar(s);
       this.group.add(c);
+      if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.4 * s, 'sav_rock');
     }
   }
 
-  _placeSingle(proto, x, z, rotationY, scale) {
+  _placeSingle(proto, x, z, rotationY, scale, collisionRadius) {
     proto.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
     const c = proto.clone(true);
     const y = this.terrain.heightAt(x, z);
@@ -94,6 +88,7 @@ export class SavannahSystem {
     c.rotation.y = rotationY;
     c.scale.setScalar(scale);
     this.group.add(c);
+    if (this.collisions && collisionRadius) this.collisions.addObstacle(x, z, collisionRadius, 'sav_single');
   }
 
   _placeWaterhole() {
@@ -151,10 +146,6 @@ export class SavannahSystem {
     }
   }
 
-  /** Show only when player is in golden_savannah. */
-  setActive(active) {
-    this.group.visible = active;
-  }
-
+  setActive(active) { this.group.visible = active; }
   update() {}
 }
