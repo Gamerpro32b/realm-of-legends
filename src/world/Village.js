@@ -63,11 +63,10 @@ export class VillageSystem {
     this._buildShops();
     this._buildCentralSquare();
     this._buildEntranceGate();
-    this._buildNorthernExit();
+    // North exit gate removed — no road leads north from the village.
     this._buildTrainingGround(this.POS.training.x, this.POS.training.z);
     this._buildGrassEdges();
 
-    // Medieval props: Stall_Bread, village perimeter fence, barrels, sacks
     try { await this._buildTownProps(); } catch (e) { console.warn('[VillageSystem] town props failed:', e); }
 
     this._addMerged(this._allMud, this._matMud, true);
@@ -89,7 +88,6 @@ export class VillageSystem {
     this.buildings.addShop({ id: 'blacksmith', name: 'BLACKSMITH',     x: P.blacksmith.x,    z: P.blacksmith.z,    w: 7,  d: 6, forge: true });
     this.buildings.addShop({ id: 'alchemist',  name: 'ALCHEMIST',      x: P.alchemist.x,     z: P.alchemist.z,     w: 6,  d: 6 });
     this.buildings.addShop({ id: 'trader',     name: 'GENERAL TRADER', x: P.generalTrader.x, z: P.generalTrader.z, w: 7,  d: 6 });
-    // Food Market is handled via Stall_Bread below — skip the code-built building
     this.buildings.addShop({ id: 'questhall',  name: 'QUEST HALL',     x: P.questHall.x,     z: P.questHall.z,     w: 10, d: 7 });
     this.buildings.finalize();
     this.game.addSystem(this.buildings);
@@ -230,7 +228,6 @@ export class VillageSystem {
     this._allWood.push({ geo: new THREE.BoxGeometry(7.6, 0.5, 0.5), pos: new THREE.Vector3(x, y + 6.1, z) });
     this._allWood.push({ geo: new THREE.BoxGeometry(6.6, 0.35, 0.35), pos: new THREE.Vector3(x, y + 5.4, z) });
     this._allWood.push({ geo: new THREE.BoxGeometry(3.0, 0.9, 0.15), pos: new THREE.Vector3(x, y + 6.9, z) });
-    // (short side fence removed: the perimeter fence replaces it)
     if (this.collisions) {
       this.collisions.addObstacle(x - 3.2, z, 0.5);
       this.collisions.addObstacle(x + 3.2, z, 0.5);
@@ -238,6 +235,7 @@ export class VillageSystem {
   }
 
   _buildNorthernExit() {
+    // Kept for reference — unused now (no road goes north from the village).
     const x = this.POS.northExit.x, z = this.POS.northExit.z;
     const y = this.terrain.heightAt(x, z);
     const postGeo = new THREE.CylinderGeometry(0.35, 0.4, 5.6, 8);
@@ -283,9 +281,7 @@ export class VillageSystem {
     }
   }
 
-  // ===== Town props: Stall_Bread, perimeter fence, Barrel, Sack_Pile =====
   async _buildTownProps() {
-    // Stall_Bread at Food Market
     try {
       const gltf = await assetManager.load('/models/town/stall_bread.glb');
       const stall = gltf.scene;
@@ -305,7 +301,6 @@ export class VillageSystem {
       console.warn('[VillageSystem] stall_bread load failed:', err);
     }
 
-    // Village perimeter fence (solid, with openings at the two gates)
     try {
       this.fence = new FenceSystem(this.game, this.terrain, this.collisions, {
         half: 88, gateHalf: 4.2, cullDistance: 30,
@@ -316,7 +311,6 @@ export class VillageSystem {
       console.warn('[VillageSystem] fence failed:', e);
     }
 
-    // Barrels near Blacksmith and Trader
     try {
       const barrelGltf = await assetManager.load('/models/town/barrel.glb');
       const bTemplate = barrelGltf.scene;
@@ -337,7 +331,6 @@ export class VillageSystem {
       console.warn('[VillageSystem] barrel load failed:', err);
     }
 
-    // Sack piles near Food Market / Stall
     try {
       const sackGltf = await assetManager.load('/models/town/sack_pile.glb');
       const sTemplate = sackGltf.scene;
