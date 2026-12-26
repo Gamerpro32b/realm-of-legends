@@ -114,6 +114,7 @@ game.addSystem(villageNPCs);
 window.__villageNPCs = villageNPCs;
 
 let villageSystem = null;
+let worldConnections = null;
 
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle'; weatherBtn.textContent = 'Weather: Clear';
@@ -159,13 +160,11 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
   playerSystem.input.x = 0; playerSystem.input.y = 0;
   loading.animateProgress(1400, () => {
-    // Compute entrance position from prev→next zone centers (works for any direction)
     const cxPrev = prevZone.x, czPrev = prevZone.z;
     const cxNext = nextZone.x, czNext = nextZone.z;
     const dx = cxNext - cxPrev, dz = czNext - czPrev;
     const len = Math.hypot(dx, dz) || 1;
     const nx = dx / len, nz = dz / len;
-    // 80 m from next zone center toward previous zone = right at the entrance edge
     const safeHalf = 80;
     const tx = nextZone.x - nx * safeHalf;
     const tz = nextZone.z - nz * safeHalf;
@@ -181,6 +180,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
     zoneSystem.currentZone = nextZone;
     zoneSystem.showZoneBanner(nextZone);
     audioManager.updateZone(nextZone.id);
+    if (worldConnections) worldConnections.updateZone(nextZone.id);
     const allowed = zoneSystem.getAllowedWeather();
     if (!allowed.includes(weatherSystem.state)) {
       const fallback = allowed[0] || 'clear';
@@ -344,9 +344,10 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }
-    const worldConnections = new WorldConnections(game, terrainSystem);
+    worldConnections = new WorldConnections(game, terrainSystem);
     game.addSystem(worldConnections);
     window.__connections = worldConnections;
+    if (startZone) worldConnections.updateZone(startZone.id);
 
     playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
   } catch (err) { console.error('[main] Startup failed (continuing anyway):', err); }
