@@ -1,3 +1,9 @@
+/**
+ * worldLayoutConfig.js — 4-zone ring layout.
+ * Village ↔ Savannah ↔ Riverlands ↔ Rainforest ↔ Village
+ * Each zone has 2 gates (2 roads).
+ */
+
 export const ZONE_CENTERS = {
   starting_village:   { x: 0,    z: 0,   radius: 95 },
   golden_savannah:    { x: -300, z: 0,   radius: 95 },
@@ -27,13 +33,23 @@ export const ROAD_LINKS = [
     ],
   },
   {
-    id: 'road_village_riverlands',
-    from: 'starting_village', to: 'great_riverlands',
-    width: 4.0,
+    id: 'road_savannah_riverlands',
+    from: 'golden_savannah', to: 'great_riverlands',
+    width: 3.5,
     waypoints: [
-      { x: 4, z: 60 },
-      { x: 6, z: 160 },
-      { x: 2, z: 260 },
+      { x: -260, z: 40 },
+      { x: -160, z: 160 },
+      { x: -40,  z: 260 },
+    ],
+  },
+  {
+    id: 'road_rainforest_riverlands',
+    from: 'ancient_rainforest', to: 'great_riverlands',
+    width: 3.5,
+    waypoints: [
+      { x: 260, z: 40 },
+      { x: 160, z: 160 },
+      { x: 40,  z: 260 },
     ],
   },
 ];
