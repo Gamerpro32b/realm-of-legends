@@ -3,17 +3,14 @@
  * Detects when the player reaches the safe edge of the current zone patch
  * and triggers the loading screen to move into the adjacent zone.
  * Keeps the player safely inside the 200x200 terrain patch.
- * No silent chunk shifting — prevents falling into void / fast-moving bug.
  */
 export class ChunkManager {
   constructor(game, systems, options = {}) {
     this.game = game;
-    this.systems = systems; // { terrain, trees, rocks, grass, collisions, zones }
+    this.systems = systems;
 
-    // Trigger 4m before the zone boundary so the player never reaches the void edge
     this.triggerMargin = options.triggerMargin ?? 4;
 
-    // Main village entrance & north exit coordinates (scaled to 200x200 patch)
     this.villageEntranceZ = options.villageEntranceZ ?? -88;
     this.villageNorthExitZ = options.villageNorthExitZ ?? 88;
 
@@ -27,9 +24,7 @@ export class ChunkManager {
     if (this._loading) return;
 
     if (!this._player) {
-      this._player = this.game.systems.find(
-        s => s.position && s.input && s.constructor.name === 'PlayerSystem'
-      );
+      this._player = this.game.systems.find(s => s.__isPlayerSystem === true);
       if (!this._player) return;
     }
 
@@ -40,7 +35,6 @@ export class ChunkManager {
     const px = this._player.position.x;
     const pz = this._player.position.z;
 
-    // Local coordinates relative to current zone center
     const localX = px - z.x;
     const localZ = pz - z.z;
 
@@ -61,11 +55,8 @@ export class ChunkManager {
       if (nextZone) {
         this._loading = true;
         this._cooldown = 3.0;
-        if (this.onZoneBoundary) {
-          this.onZoneBoundary(nextZone, z);
-        }
+        if (this.onZoneBoundary) this.onZoneBoundary(nextZone, z);
       } else {
-        // No zone in that direction — gently push player back inside the safe boundary
         this._player.position.x -= dirX * 1.2;
         this._player.position.z -= dirZ * 1.2;
       }
@@ -81,21 +72,13 @@ export class ChunkManager {
       if (c === current) continue;
       const dx = c.x - current.x;
       const dz = c.z - current.z;
-
-      // Must match direction roughly
       const dot = dx * dirX + dz * dirZ;
       if (dot <= 0) continue;
-
       const dist = Math.abs(dx) + Math.abs(dz);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = c;
-      }
+      if (dist < bestDist) { bestDist = dist; best = c; }
     }
     return best;
   }
 
-  finishLoading() {
-    this._loading = false;
-  }
+  finishLoading() { this._loading = false; }
 }

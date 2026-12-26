@@ -39,6 +39,7 @@ import { AltarSystem } from './systems/AltarSystem.js';
 import { DeathScreen } from './ui/DeathScreen.js';
 import { VillageNPCs } from './world/VillageNPCs.js';
 import { AudioManager } from './systems/AudioManager.js';
+import { WorldConnections } from './world/WorldConnections.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -157,7 +158,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   if (elderHallUI.open) elderHallUI.close();
   loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
   playerSystem.input.x = 0; playerSystem.input.y = 0;
-  loading.animateProgress(1600, () => {
+  loading.animateProgress(1400, () => {
     const tx = nextZone.x + (Math.random() - 0.5) * 20;
     const tz = nextZone.z + (Math.random() - 0.5) * 20;
     playerSystem.position.x = tx; playerSystem.position.z = tz;
@@ -334,6 +335,11 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }
+    // Roads / rivers / bridges — visual only, built once
+    const worldConnections = new WorldConnections(game, terrainSystem);
+    game.addSystem(worldConnections);
+    window.__connections = worldConnections;
+
     playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
   } catch (err) { console.error('[main] Startup failed (continuing anyway):', err); }
   finally {
@@ -354,7 +360,6 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
         playerData.fromJSON(data);
       }
     }
-    // Start music after boot — use zone system's current zone
     const curZone = zoneSystem.currentZone || zoneSystem.zones[0];
     if (curZone) audioManager.startForZone(curZone.id);
   }
