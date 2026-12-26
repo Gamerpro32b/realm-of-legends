@@ -40,6 +40,7 @@ import { DeathScreen } from './ui/DeathScreen.js';
 import { VillageNPCs } from './world/VillageNPCs.js';
 import { AudioManager } from './systems/AudioManager.js';
 import { WorldConnections } from './world/WorldConnections.js';
+import { SavannahSystem } from './world/SavannahSystem.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -115,6 +116,7 @@ window.__villageNPCs = villageNPCs;
 
 let villageSystem = null;
 let worldConnections = null;
+let savannahSystem = null;
 
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle'; weatherBtn.textContent = 'Weather: Clear';
@@ -181,6 +183,7 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
     zoneSystem.showZoneBanner(nextZone);
     audioManager.updateZone(nextZone.id);
     if (worldConnections) worldConnections.updateZone(nextZone.id);
+    if (savannahSystem) savannahSystem.setActive(nextZone.id === 'golden_savannah');
     const allowed = zoneSystem.getAllowedWeather();
     if (!allowed.includes(weatherSystem.state)) {
       const fallback = allowed[0] || 'clear';
@@ -348,6 +351,11 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     game.addSystem(worldConnections);
     window.__connections = worldConnections;
     if (startZone) worldConnections.updateZone(startZone.id);
+
+    savannahSystem = new SavannahSystem(game, terrainSystem);
+    game.addSystem(savannahSystem);
+    window.__savannah = savannahSystem;
+    savannahSystem.setActive(startZone?.id === 'golden_savannah');
 
     playerSystem.position.set(6, terrainSystem.heightAt(6, 6) + 2, 6);
   } catch (err) { console.error('[main] Startup failed (continuing anyway):', err); }
