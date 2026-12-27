@@ -86,26 +86,34 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'termite_mound');
       }
 
-      // Waterhole
+      // Waterhole — flush with terrain, slightly sunk so rim sits naturally
       waterGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       if (WATERHOLE) {
+        const box = new THREE.Box3().setFromObject(waterGltf.scene);
+        const size = box.getSize(new THREE.Vector3());
+        // Original model spans ~15.2 x 11.8. Scale down to match desired radius.
+        const targetDiameter = (WATERHOLE.radius ?? 9) * 2;
+        const nativeDiameter = Math.max(size.x, size.z) || 15.2;
+        const scale = targetDiameter / nativeDiameter;
+
         const c = waterGltf.scene.clone(true);
-        const y = this.terrain.heightAt(WATERHOLE.x, WATERHOLE.z);
+        const y = this.terrain.heightAt(WATERHOLE.x, WATERHOLE.z) - 0.15;
         c.position.set(WATERHOLE.x, y, WATERHOLE.z);
         c.rotation.y = 0;
-        c.scale.setScalar(WATERHOLE.scale ?? 1.0);
+        c.scale.setScalar(scale);
         this.group.add(c);
-        // Soft collision ring: player can approach the muddy bank but not enter the water centre
-        if (this.collisions) this.collisions.addObstacle(WATERHOLE.x, WATERHOLE.z, (WATERHOLE.radius ?? 9) * 0.5, 'waterhole');
+
+        if (this.collisions) this.collisions.addObstacle(WATERHOLE.x, WATERHOLE.z, (WATERHOLE.radius ?? 9) * 0.55, 'waterhole');
       }
 
-      // Dry riverbed — chained modules along DRYBED_POINTS
+      // Dry riverbed — aligned along path, wide and flat, sunk into terrain
       drybedGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       if (DRYBED_POINTS.length >= 2) {
         const box = new THREE.Box3().setFromObject(drybedGltf.scene);
-        const nativeSize = box.getSize(new THREE.Vector3());
-        const nativeWidth = Math.max(nativeSize.x, nativeSize.z) || 6.0;
-        const stepLength = 5.4;
+        const size = box.getSize(new THREE.Vector3());
+        const nativeSpan = Math.max(size.x, size.z) || 6.0;
+        const stepLength = nativeSpan * 0.85;
+        const scaleXZ = DRYBED_WIDTH / nativeSpan;
 
         for (let i = 0; i < DRYBED_POINTS.length - 1; i++) {
           const a = DRYBED_POINTS[i];
@@ -118,12 +126,11 @@ export class SavannahSystem {
             const t = count === 1 ? 0.5 : k / count;
             const cx = a.x + dx * t;
             const cz = a.z + dz * t;
-            const y = this.terrain.heightAt(cx, cz);
+            const y = this.terrain.heightAt(cx, cz) - 0.25;
             const c = drybedGltf.scene.clone(true);
             c.position.set(cx, y, cz);
             c.rotation.y = angle;
-            const scaleXZ = DRYBED_WIDTH / nativeWidth;
-            c.scale.set(scaleXZ, 1.0, scaleXZ);
+            c.scale.set(scaleXZ, 0.35, scaleXZ);
             this.group.add(c);
           }
         }
