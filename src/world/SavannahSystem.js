@@ -62,7 +62,7 @@ export class SavannahSystem {
       const s = 0.85 + Math.random() * 0.35;
       c.scale.setScalar(s);
       this.group.add(c);
-      if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.6 * s, 'acacia');
+      if (this.collisions) this.collisions.addObstacle(p.x, p.z, 0.35 * s, 'acacia');
     }
   }
 
@@ -76,7 +76,7 @@ export class SavannahSystem {
       const s = p.scale ?? 1;
       c.scale.setScalar(s);
       this.group.add(c);
-      if (this.collisions) this.collisions.addObstacle(p.x, p.z, 2.5 * s, 'sav_rock');
+      if (this.collisions) this.collisions.addObstacle(p.x, p.z, 0.4 * s, 'sav_rock');
     }
   }
 
