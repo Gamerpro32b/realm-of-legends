@@ -39,14 +39,14 @@ export class SavannahSystem {
 
       this._placeAcacias(acaciaGltf.scene);
       this._placeRocks(rockGltf.scene);
-      this._placeSingle(campGltf.scene, HUNTER_CAMP.x, HUNTER_CAMP.z, HUNTER_CAMP.rotationY, 1.0, 1.6);
+      this._placeSingle(campGltf.scene, HUNTER_CAMP.x, HUNTER_CAMP.z, HUNTER_CAMP.rotationY, 3.5, 3.5);
       this._placeSingle(caveGltf.scene, CAVE_ENTRANCE.x, CAVE_ENTRANCE.z, CAVE_ENTRANCE.rotationY, 1.0, 2.2);
 
       this._placeWaterhole();
       this._placeDryBed();
 
       this._loaded = true;
-      console.log('[SavannahSystem] loaded: acacia×' + ACACIA_POSITIONS.length + ', rock×' + ROCK_POSITIONS.length + ', camp, cave, waterhole, drybed');
+      console.log('[SavannahSystem] loaded: acacia×' + ACACIA_POSITIONS.length + ', rock×' + ROCK_POSITIONS.length + ', camp (scale 3.5), cave, waterhole, drybed');
     } catch (err) {
       console.warn('[SavannahSystem] load failed', err);
     }
