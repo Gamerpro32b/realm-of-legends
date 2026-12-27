@@ -191,7 +191,6 @@ export class TerrainSystem {
     return tex;
   }
 
-  /** Load terrain textures from the given zone folder. Falls back to village. */
   _loadTextures(zoneId) {
     this.currentZoneId = zoneId;
     const loader = this._loader;
@@ -206,7 +205,6 @@ export class TerrainSystem {
         load(sBase + 'color.webp'), load(sBase + 'rough.webp'),
         load(pBase + 'color.webp'), load(pBase + 'rough.webp'),
       ]);
-      // For zones without paving/soil we reuse grass for "paving" slot so the shader still works.
       return { gc, gr, pc: pc || sc || gc, pr: pr || sr || gr };
     };
 
@@ -249,7 +247,10 @@ export class TerrainSystem {
   }
 
   _villageBlend(x, z) {
-    const d = Math.hypot(x, z);
+    // Flatten blend measured from the current zone center, not hardcoded (0,0)
+    const dx = x - this.centerX;
+    const dz = z - this.centerZ;
+    const d = Math.hypot(dx, dz);
     if (d <= this.villageRadius) return 0;
     if (d >= this.villageRadius + 25) return 1;
     const t = (d - this.villageRadius) / 25;

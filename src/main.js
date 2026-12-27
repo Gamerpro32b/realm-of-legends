@@ -379,16 +379,31 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     if (bootDiv) bootDiv.style.display = 'none';
     const data = await saveManager.load();
     if (data) {
-      if (data.zoneId === 'starting_village' && typeof data.playerX === 'number' && Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
-        playerSystem.position.x = data.playerX;
-        playerSystem.position.z = data.playerZ;
-        playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
-        if (data.weather) { weatherSystem.setWeather(data.weather); weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1); }
-        if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
-      }
       if (typeof data.gold === 'number' || Array.isArray(data.inventory) || typeof data.level === 'number' || data.equipment) {
         playerData.fromJSON(data);
       }
+      if (data.zoneId && data.zoneId !== 'starting_village') {
+        const savedZone = zoneSystem.getZoneById(data.zoneId);
+        if (savedZone) {
+          zoneSystem.currentZone = savedZone;
+          terrainSystem.setZoneTerrain(savedZone.config.terrain);
+          terrainSystem.rebuildAt(savedZone.x, savedZone.z);
+          treeSystem.recenterAt(savedZone.x, savedZone.z);
+          rockSystem.recenterAt(savedZone.x, savedZone.z);
+          grassSystem.recenterAt(savedZone.x, savedZone.z);
+          audioManager.updateZone(savedZone.id);
+          applyZoneToSystems(savedZone.id);
+          playerSystem.position.x = savedZone.x;
+          playerSystem.position.z = savedZone.z;
+          playerSystem.position.y = terrainSystem.heightAt(savedZone.x, savedZone.z) + 2;
+        }
+      } else if (typeof data.playerX === 'number' && Math.abs(data.playerX) < 40 && Math.abs(data.playerZ) < 40) {
+        playerSystem.position.x = data.playerX;
+        playerSystem.position.z = data.playerZ;
+        playerSystem.position.y = terrainSystem.heightAt(data.playerX, data.playerZ) + 2;
+      }
+      if (data.weather) { weatherSystem.setWeather(data.weather); weatherBtn.textContent = 'Weather: ' + data.weather.charAt(0).toUpperCase() + data.weather.slice(1); }
+      if (typeof data.hour === 'number') timeSystem.setHour(data.hour);
     }
     const curZone = zoneSystem.currentZone || zoneSystem.zones[0];
     if (curZone) audioManager.startForZone(curZone.id);

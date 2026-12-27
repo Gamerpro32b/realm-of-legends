@@ -17,13 +17,23 @@ export const ROCK_POSITIONS = [
   { x: -355, z: -30, scale: 1.5 }, { x: -270, z: -45, scale: 1.2 },
 ];
 
-export const WATERHOLE = { x: -390, z: 25, radius: 9, scale: 1.5 };
+/** Waterhole moved to a natural low-lying spot, smaller and irregular */
+export const WATERHOLE = { x: -350, z: 45, radius: 7, scale: 0.9 };
 
-export const DRYBED_POINTS = [
-  { x: -365, z: 82 }, { x: -345, z: 42 }, { x: -325, z: 12 },
-  { x: -298, z: -22 }, { x: -272, z: -58 },
+/** Flowing river winding through the Savannah */
+export const RIVER_POINTS = [
+  { x: -375, z: 80 },
+  { x: -355, z: 50 },
+  { x: -335, z: 20 },
+  { x: -310, z: -10 },
+  { x: -285, z: -40 },
+  { x: -255, z: -65 },
+  { x: -225, z: -82 },
 ];
-export const DRYBED_WIDTH = 3.2;
+
+/** River width in world units and shallow crossing position */
+export const RIVER_WIDTH = 8.0;
+export const RIVER_CROSSING = { x: -310, z: -10, radius: 4.5 };
 
 export const TERMITE_MOUNDS = [
   { x: -255, z: 55, scale: 1.2, rotationY: 0.4 },
