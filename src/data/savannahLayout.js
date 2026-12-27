@@ -20,8 +20,8 @@ export const ROCK_POSITIONS = [
 export const WATERHOLE = { x: -390, z: 25, radius: 9, scale: 1.5 };
 
 export const DRYBED_POINTS = [
-  { x: -360, z: 80 }, { x: -340, z: 40 }, { x: -320, z: 10 },
-  { x: -295, z: -20 }, { x: -270, z: -55 },
+  { x: -365, z: 82 }, { x: -345, z: 42 }, { x: -325, z: 12 },
+  { x: -298, z: -22 }, { x: -272, z: -58 },
 ];
 export const DRYBED_WIDTH = 3.2;
 

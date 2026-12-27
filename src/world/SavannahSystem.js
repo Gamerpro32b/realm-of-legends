@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import {
   ROCK_POSITIONS, HUNTER_CAMP, CAVE_ENTRANCE, TERMITE_MOUNDS,
+  WATERHOLE, DRYBED_POINTS, DRYBED_WIDTH,
 } from '../data/savannahLayout.js';
 
 export class SavannahSystem {
@@ -26,14 +27,16 @@ export class SavannahSystem {
 
   async _load() {
     try {
-      const [rockGltf, campGltf, caveGltf, termiteGltf] = await Promise.all([
+      const [rockGltf, campGltf, caveGltf, termiteGltf, drybedGltf, waterGltf] = await Promise.all([
         this._loader.loadAsync('/models/savannah/rock.glb'),
         this._loader.loadAsync('/models/savannah/camp.glb'),
         this._loader.loadAsync('/models/savannah/cave.glb'),
         this._loader.loadAsync('/models/savannah/termite_mound.glb'),
+        this._loader.loadAsync('/models/savannah/drybed_module.glb'),
+        this._loader.loadAsync('/models/savannah/waterhole.glb'),
       ]);
 
-      // Rocks (Quaternius, 12 positions)
+      // Rocks (12 positions)
       rockGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       for (const p of ROCK_POSITIONS) {
         const c = rockGltf.scene.clone(true);
@@ -46,7 +49,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'sav_rock');
       }
 
-      // Camp — scaled ×3.5 to be a proper tent, collision 3.5
+      // Hunter's Camp
       campGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       {
         const c = campGltf.scene.clone(true);
@@ -58,7 +61,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(HUNTER_CAMP.x, HUNTER_CAMP.z, 3.5, 'camp');
       }
 
-      // Cave — full size 1×
+      // Cave entrance
       caveGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       {
         const c = caveGltf.scene.clone(true);
@@ -83,7 +86,50 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'termite_mound');
       }
 
-      console.log('[SavannahSystem] loaded: rock×' + ROCK_POSITIONS.length + ', camp, cave, termite×' + TERMITE_MOUNDS.length);
+      // Waterhole
+      waterGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
+      if (WATERHOLE) {
+        const c = waterGltf.scene.clone(true);
+        const y = this.terrain.heightAt(WATERHOLE.x, WATERHOLE.z);
+        c.position.set(WATERHOLE.x, y, WATERHOLE.z);
+        c.rotation.y = 0;
+        c.scale.setScalar(WATERHOLE.scale ?? 1.0);
+        this.group.add(c);
+        // Soft collision ring: player can approach the muddy bank but not enter the water centre
+        if (this.collisions) this.collisions.addObstacle(WATERHOLE.x, WATERHOLE.z, (WATERHOLE.radius ?? 9) * 0.5, 'waterhole');
+      }
+
+      // Dry riverbed — chained modules along DRYBED_POINTS
+      drybedGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
+      if (DRYBED_POINTS.length >= 2) {
+        const box = new THREE.Box3().setFromObject(drybedGltf.scene);
+        const nativeSize = box.getSize(new THREE.Vector3());
+        const nativeWidth = Math.max(nativeSize.x, nativeSize.z) || 6.0;
+        const stepLength = 5.4;
+
+        for (let i = 0; i < DRYBED_POINTS.length - 1; i++) {
+          const a = DRYBED_POINTS[i];
+          const b = DRYBED_POINTS[i + 1];
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const segLen = Math.hypot(dx, dz);
+          const angle = Math.atan2(dx, dz);
+          const count = Math.max(1, Math.round(segLen / stepLength));
+          for (let k = 0; k < count; k++) {
+            const t = count === 1 ? 0.5 : k / count;
+            const cx = a.x + dx * t;
+            const cz = a.z + dz * t;
+            const y = this.terrain.heightAt(cx, cz);
+            const c = drybedGltf.scene.clone(true);
+            c.position.set(cx, y, cz);
+            c.rotation.y = angle;
+            const scaleXZ = DRYBED_WIDTH / nativeWidth;
+            c.scale.set(scaleXZ, 1.0, scaleXZ);
+            this.group.add(c);
+          }
+        }
+      }
+
+      console.log('[SavannahSystem] loaded: rock×' + ROCK_POSITIONS.length + ', camp, cave, termite×' + TERMITE_MOUNDS.length + ', waterhole, drybed');
     } catch (err) {
       console.warn('[SavannahSystem] load failed', err);
     }
