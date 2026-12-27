@@ -48,10 +48,17 @@ export class TreeSystem {
 
   async _loadForZone(zoneId) {
     this.zoneId = zoneId;
-    const path = zoneId === 'golden_savannah' ? this.modelPathSavannah : this.modelPathVillage;
+    this._disposeInstances();
+    this._placements = [];
+
+    // Savannah: no trees (empty ground for now)
+    if (zoneId === 'golden_savannah') {
+      this.template = null;
+      return;
+    }
+
+    const path = this.modelPathVillage;
     try {
-      // Dispose old instances + template
-      this._disposeInstances();
       const gltf = await assetManager.load(path);
       this.template = gltf.scene;
       this.template.updateMatrixWorld(true);
