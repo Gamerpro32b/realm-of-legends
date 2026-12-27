@@ -62,13 +62,14 @@ export class GrassSystem {
     }
   }
 
-  /** Savannah = no grass (empty ground). */
+  /** Tint grass per zone; both zones have grass. */
   setZone(zoneId) {
     if (zoneId === this.zoneId) return;
     this.zoneId = zoneId;
-    for (const inst of this._instances) {
-      inst.count = 0;
-      inst.instanceMatrix.needsUpdate = true;
+    const isSavannah = zoneId === 'golden_savannah';
+    for (const m of this._materials) {
+      if (m.color) m.color.setHex(isSavannah ? 0xb8a04a : 0xffffff);
+      m.needsUpdate = true;
     }
     this.recenterAt(this.centerX, this.centerZ);
   }
@@ -127,10 +128,6 @@ export class GrassSystem {
   }
 
   _generatePlacements(cx, cz) {
-    if (this.zoneId === 'golden_savannah') {
-      this._placements = [];
-      return;
-    }
     const places = [];
     const tries = this.count * 4;
     for (let i = 0; i < tries && places.length < this.count; i++) {
@@ -172,10 +169,6 @@ export class GrassSystem {
 
   _applyCulling() {
     if (this._instances.length === 0) return;
-    if (this.zoneId === 'golden_savannah') {
-      for (const inst of this._instances) { inst.count = 0; inst.instanceMatrix.needsUpdate = true; }
-      return;
-    }
     const player = this.game.systems.find(s => s.__isPlayerSystem === true);
     const px = player ? player.position.x : 0;
     const pz = player ? player.position.z : 0;
