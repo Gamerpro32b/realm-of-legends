@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { ROCK_POSITIONS } from '../data/savannahLayout.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import {
+  ROCK_POSITIONS, HUNTER_CAMP, CAVE_ENTRANCE,
+} from '../data/savannahLayout.js';
 
 export class SavannahSystem {
   constructor(game, terrainSystem, collisionsSystem) {
@@ -13,15 +16,24 @@ export class SavannahSystem {
 
     this._loader = new GLTFLoader();
     this._loader.setMeshoptDecoder(MeshoptDecoder);
+    const ktx2 = new KTX2Loader();
+    ktx2.setTranscoderPath('/models/ktx2/');
+    ktx2.detectSupport(game.renderer);
+    this._loader.setKTX2Loader(ktx2);
 
     this._load();
   }
 
   async _load() {
     try {
-      const rockGltf = await this._loader.loadAsync('/models/savannah/rock.glb');
-      rockGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+      const [rockGltf, campGltf, caveGltf] = await Promise.all([
+        this._loader.loadAsync('/models/savannah/rock.glb'),
+        this._loader.loadAsync('/models/savannah/camp.glb'),
+        this._loader.loadAsync('/models/savannah/cave.glb'),
+      ]);
 
+      // Rocks (Quaternius, 12 positions)
+      rockGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       for (const p of ROCK_POSITIONS) {
         const c = rockGltf.scene.clone(true);
         const y = this.terrain.heightAt(p.x, p.z);
@@ -30,10 +42,34 @@ export class SavannahSystem {
         const s = p.scale ?? 1;
         c.scale.setScalar(s);
         this.group.add(c);
-        // Quaternius rock ~1.5m footprint at scale 1 → 1.0 collision radius per unit
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'sav_rock');
       }
-      console.log('[SavannahSystem] loaded: rock×' + ROCK_POSITIONS.length + ' only');
+
+      // Camp — scaled ×3.5 to be a proper tent, collision 3.5
+      campGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+      {
+        const c = campGltf.scene.clone(true);
+        const y = this.terrain.heightAt(HUNTER_CAMP.x, HUNTER_CAMP.z);
+        c.position.set(HUNTER_CAMP.x, y, HUNTER_CAMP.z);
+        c.rotation.y = HUNTER_CAMP.rotationY;
+        c.scale.setScalar(3.5);
+        this.group.add(c);
+        if (this.collisions) this.collisions.addObstacle(HUNTER_CAMP.x, HUNTER_CAMP.z, 3.5, 'camp');
+      }
+
+      // Cave — full size 1× (KTX2 textures needed, already supported)
+      caveGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+      {
+        const c = caveGltf.scene.clone(true);
+        const y = this.terrain.heightAt(CAVE_ENTRANCE.x, CAVE_ENTRANCE.z);
+        c.position.set(CAVE_ENTRANCE.x, y, CAVE_ENTRANCE.z);
+        c.rotation.y = CAVE_ENTRANCE.rotationY;
+        c.scale.setScalar(1.0);
+        this.group.add(c);
+        if (this.collisions) this.collisions.addObstacle(CAVE_ENTRANCE.x, CAVE_ENTRANCE.z, 2.2, 'cave');
+      }
+
+      console.log('[SavannahSystem] loaded: rock×' + ROCK_POSITIONS.length + ', camp, cave');
     } catch (err) {
       console.warn('[SavannahSystem] load failed', err);
     }
