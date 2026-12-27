@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { assetManager } from '../assets/AssetManager.js';
 import { makeCheapTree } from './LODHelper.js';
+import { ACACIA_POSITIONS } from '../data/savannahLayout.js';
 
 export class TreeSystem {
   constructor(game, terrainSystem, options = {}) {
@@ -51,13 +52,9 @@ export class TreeSystem {
     this._disposeInstances();
     this._placements = [];
 
-    // Savannah: no trees (empty ground for now)
-    if (zoneId === 'golden_savannah') {
-      this.template = null;
-      return;
-    }
+    const isSavannah = zoneId === 'golden_savannah';
+    const path = isSavannah ? this.modelPathSavannah : this.modelPathVillage;
 
-    const path = this.modelPathVillage;
     try {
       const gltf = await assetManager.load(path);
       this.template = gltf.scene;
@@ -76,7 +73,17 @@ export class TreeSystem {
       const lod1Height = this._measureHeightAfterDequant(cheap);
       this._lod0BakeScale = lod1Height / lod0Height;
 
-      this._generatePlacements(this.centerX, this.centerZ);
+      if (isSavannah) {
+        // Fixed layout from savannahLayout.js
+        this._placements = ACACIA_POSITIONS.map((p) => ({
+          x: p.x, y: this.terrain.heightAt(p.x, p.z), z: p.z,
+          scale: 0.85 + Math.random() * 0.35,
+          rotY: Math.random() * Math.PI * 2,
+        }));
+      } else {
+        this._generatePlacements(this.centerX, this.centerZ);
+      }
+
       this._buildLOD0();
       this._buildLOD1();
       this._registerCollisions();
@@ -257,7 +264,15 @@ export class TreeSystem {
   recenterAt(cx, cz) {
     this.centerX = cx;
     this.centerZ = cz;
-    this._generatePlacements(cx, cz);
+    if (this.zoneId === 'golden_savannah') {
+      this._placements = ACACIA_POSITIONS.map((p) => ({
+        x: p.x, y: this.terrain.heightAt(p.x, p.z), z: p.z,
+        scale: 0.85 + Math.random() * 0.35,
+        rotY: Math.random() * Math.PI * 2,
+      }));
+    } else {
+      this._generatePlacements(cx, cz);
+    }
     this._registerCollisions();
     this._applyCulling();
   }
