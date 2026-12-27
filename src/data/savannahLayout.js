@@ -17,13 +17,22 @@ export const ROCK_POSITIONS = [
   { x: -355, z: -30, scale: 1.5 }, { x: -270, z: -45, scale: 1.2 },
 ];
 
-export const WATERHOLE = { x: -390, z: 25, radius: 9 };
+export const WATERHOLE = { x: -390, z: 25, radius: 9, scale: 1.5 };
 
 export const DRYBED_POINTS = [
   { x: -360, z: 80 }, { x: -340, z: 40 }, { x: -320, z: 10 },
   { x: -295, z: -20 }, { x: -270, z: -55 },
 ];
 export const DRYBED_WIDTH = 3.2;
+
+export const TERMITE_MOUNDS = [
+  { x: -255, z: 55, scale: 1.2, rotationY: 0.4 },
+  { x: -335, z: 10, scale: 1.5, rotationY: 1.8 },
+  { x: -275, z: -75, scale: 1.3, rotationY: 2.7 },
+  { x: -365, z: -10, scale: 1.1, rotationY: 0.9 },
+  { x: -240, z: -20, scale: 1.4, rotationY: 3.5 },
+  { x: -310, z: 75, scale: 1.2, rotationY: 5.1 },
+];
 
 /** Hunter's camp — near the east road entrance (toward Rainforest). */
 export const HUNTER_CAMP = { x: -220, z: 8, rotationY: 0.8 };

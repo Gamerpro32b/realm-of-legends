@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import {
-  ROCK_POSITIONS, HUNTER_CAMP, CAVE_ENTRANCE,
+  ROCK_POSITIONS, HUNTER_CAMP, CAVE_ENTRANCE, TERMITE_MOUNDS,
 } from '../data/savannahLayout.js';
 
 export class SavannahSystem {
@@ -26,10 +26,11 @@ export class SavannahSystem {
 
   async _load() {
     try {
-      const [rockGltf, campGltf, caveGltf] = await Promise.all([
+      const [rockGltf, campGltf, caveGltf, termiteGltf] = await Promise.all([
         this._loader.loadAsync('/models/savannah/rock.glb'),
         this._loader.loadAsync('/models/savannah/camp.glb'),
         this._loader.loadAsync('/models/savannah/cave.glb'),
+        this._loader.loadAsync('/models/savannah/termite_mound.glb'),
       ]);
 
       // Rocks (Quaternius, 12 positions)
@@ -57,7 +58,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(HUNTER_CAMP.x, HUNTER_CAMP.z, 3.5, 'camp');
       }
 
-      // Cave — full size 1× (KTX2 textures needed, already supported)
+      // Cave — full size 1×
       caveGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       {
         const c = caveGltf.scene.clone(true);
@@ -69,7 +70,20 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(CAVE_ENTRANCE.x, CAVE_ENTRANCE.z, 2.2, 'cave');
       }
 
-      console.log('[SavannahSystem] loaded: rock×' + ROCK_POSITIONS.length + ', camp, cave');
+      // Termite mounds (6 positions)
+      termiteGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+      for (const p of TERMITE_MOUNDS) {
+        const c = termiteGltf.scene.clone(true);
+        const y = this.terrain.heightAt(p.x, p.z);
+        c.position.set(p.x, y, p.z);
+        c.rotation.y = p.rotationY ?? Math.random() * Math.PI * 2;
+        const s = p.scale ?? 1;
+        c.scale.setScalar(s);
+        this.group.add(c);
+        if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'termite_mound');
+      }
+
+      console.log('[SavannahSystem] loaded: rock×' + ROCK_POSITIONS.length + ', camp, cave, termite×' + TERMITE_MOUNDS.length);
     } catch (err) {
       console.warn('[SavannahSystem] load failed', err);
     }
