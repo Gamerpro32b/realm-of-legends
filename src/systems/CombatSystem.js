@@ -23,6 +23,12 @@ export class CombatSystem {
     this._targetEnemy = null;
     this._targetHideTimer = 3.0;
 
+    // Poison DoT state
+    this._poisonTime = 0;
+    this._poisonTickTimer = 0;
+    this._poisonDps = 0;
+    this._poisonInterval = 1.5;
+
     this._buildAttackButton();
     this._buildBlockButton();
     this._buildTargetPanel();
@@ -232,6 +238,15 @@ export class CombatSystem {
     else this._showHint('Swing!', '#b89a6a');
   }
 
+  applyPoison(poison) {
+    if (!poison || this.data.isDead) return;
+    this._poisonDps = poison.damagePerTick || 3;
+    this._poisonInterval = poison.tickInterval || 1.5;
+    this._poisonTime = poison.duration || 6.0;
+    this._poisonTickTimer = this._poisonInterval;
+    this._showHint('Poisoned!', '#8adf4a');
+  }
+
   enemyHitPlayer(amount) {
     if (this.data.isDead) return { damage: 0, blocked: false };
     if (this.player.isInvulnerable) { this._showHint('Dodged!', '#6ab8ff'); return { damage: 0, blocked: false }; }
@@ -300,6 +315,27 @@ export class CombatSystem {
     if (this._hintTimer > 0) {
       this._hintTimer -= delta;
       if (this._hintTimer <= 0 && this.hintEl) this.hintEl.style.opacity = '0';
+    }
+
+    // Poison DoT tick
+    if (this._poisonTime > 0 && !this.data.isDead) {
+      this._poisonTime -= delta;
+      this._poisonTickTimer -= delta;
+      if (this._poisonTickTimer <= 0) {
+        this._poisonTickTimer = this._poisonInterval;
+        const dmg = Math.max(1, Math.round(this._poisonDps));
+        this.data.health = Math.max(0, this.data.health - dmg);
+        this.data._emit();
+        this._showHint(`Poison -${dmg} HP`, '#8adf4a');
+        if (this.data.health <= 0 && !this.data.isDead) {
+          this.data.isDead = true;
+          this.data._emit();
+          this.player.playDeath();
+          if (this.audio) this.audio.playSfx('bodyFall');
+          if (this.onPlayerDeath) this.onPlayerDeath();
+        }
+      }
+      if (this._poisonTime <= 0) { this._poisonTime = 0; this._poisonDps = 0; }
     }
 
     if (this._targetEnemy) {

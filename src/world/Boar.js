@@ -26,7 +26,7 @@ export class Boar {
     this._rewarded = false;
     this._alertTimer = 0;
     this._hitFlash = 0;
-    this._cullDistanceSq = 35 * 35;
+    this._cullDistanceSq = 45 * 45;
     this._active = true;
 
     this.position = new THREE.Vector3(x, terrainSystem.heightAt(x, z), z);
@@ -48,6 +48,10 @@ export class Boar {
       const gltf = await this._loader.loadAsync(this.def.model);
       this.model = gltf.scene;
       this.model.position.copy(this.position);
+
+      const baseScale = this.def.scale ?? 1.0;
+      this.model.scale.setScalar(baseScale);
+
       this.model.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
@@ -58,24 +62,44 @@ export class Boar {
         }
       });
       this.game.scene.add(this.model);
+
       if (gltf.animations && gltf.animations.length > 0) {
         this.mixer = new THREE.AnimationMixer(this.model);
         gltf.animations.forEach((clip) => {
-          this.actions[clip.name.toLowerCase()] = this.mixer.clipAction(clip);
+          const key = clip.name.toLowerCase();
+          this.actions[key] = this.mixer.clipAction(clip);
+          // Also index by suffix after "|" if present (e.g. SnakeArmature|Snake_Idle -> snake_idle)
+          if (key.includes('|')) {
+            const suffix = key.split('|').pop();
+            if (suffix) this.actions[suffix] = this.actions[key];
+          }
         });
         this._play('idle');
       }
-    } catch (err) { console.error('[Boar] failed to load', err); }
+    } catch (err) { console.error('[Enemy] failed to load', this.def.id, err); }
   }
 
-  _play(name) {
-    if (this._currentActionName === name) return;
-    const a = this.actions[name] || this.actions['idle'];
+  _resolveAction(aliases) {
+    for (const a of aliases) {
+      if (this.actions[a]) return this.actions[a];
+    }
+    return null;
+  }
+
+  _play(role) {
+    if (this._currentActionName === role) return;
+    const map = {
+      idle:   ['idle', 'snake_idle', 'idle.001'],
+      walk:   ['walk', 'snake_walk', 'walk.001'],
+      run:    ['run', 'snake_walk', 'walk'],
+      attack: ['attack', 'snake_attack', 'bite'],
+    };
+    const a = this._resolveAction(map[role] || [role]) || this.actions['idle'] || Object.values(this.actions)[0];
     if (!a) return;
     if (this._currentAction) this._currentAction.fadeOut(0.2);
     a.reset().fadeIn(0.2).play();
     this._currentAction = a;
-    this._currentActionName = name;
+    this._currentActionName = role;
   }
 
   takeDamage(amount) {
@@ -191,7 +215,7 @@ export class Boar {
           this._attackTimer = this.def.attackWindup;
           this._pendingHit = true;
           this._attackCooldown = this.def.attackCooldown;
-          this._play('run');
+          this._play('attack');
         }
         break;
       }
@@ -199,9 +223,14 @@ export class Boar {
         this._attackTimer -= delta;
         if (this._attackTimer <= 0 && this._pendingHit) {
           this._pendingHit = false;
-          if (dist <= this.def.attackRange + 0.5) {
+          if (dist <= this.def.attackRange + 0.6) {
             const dmg = Math.round(this.def.damageMin + Math.random() * (this.def.damageMax - this.def.damageMin));
-            if (this.combat) this.combat.enemyHitPlayer(dmg);
+            if (this.combat) {
+              this.combat.enemyHitPlayer(dmg);
+              if (this.def.poison && this.combat.applyPoison) {
+                this.combat.applyPoison(this.def.poison);
+              }
+            }
           }
           this._attackTimer = 0.25;
         } else if (this._attackTimer <= 0) this.state = 'chase';

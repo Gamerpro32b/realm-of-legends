@@ -160,7 +160,10 @@ function applyZoneToSystems(zoneId) {
   if (worldConnections) worldConnections.updateZone(zoneId);
   if (savannahSystem) savannahSystem.setActive(zoneId === 'golden_savannah');
   const inVillage = zoneId === 'starting_village';
+  const inSavannah = zoneId === 'golden_savannah';
   for (const b of boars) b.setActive(inVillage);
+  for (const s of desertSnakes) s.setActive(inSavannah);
+  for (const sc of desertScorpions) sc.setActive(inSavannah);
 }
 
 chunkManager.onZoneBoundary = (nextZone, prevZone) => {
@@ -212,19 +215,31 @@ const trainingDummy = new TrainingDummy(game, terrainSystem, 10, 6);
 const boarDef = ENEMY_DEFS.boar;
 const boars = boarDef.spawns.map(s => new Boar(game, terrainSystem, null, boarDef, s.x, s.z));
 
+const snakeDef = ENEMY_DEFS.desert_snake;
+const desertSnakes = snakeDef.spawns.map(s => new Boar(game, terrainSystem, null, snakeDef, s.x, s.z));
+
+const scorpionDef = ENEMY_DEFS.desert_scorpion;
+const desertScorpions = scorpionDef.spawns.map(s => new Boar(game, terrainSystem, null, scorpionDef, s.x, s.z));
+
+const allEnemies = [...boars, ...desertSnakes, ...desertScorpions];
+
 const deathScreen = new DeathScreen(game, playerData, () => respawnAtAltar());
 window.__death = deathScreen;
 
-const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy], boars, () => {
+const combatSystem = new CombatSystem(game, playerSystem, playerData, [trainingDummy], allEnemies, () => {
   deathScreen.show();
 });
 combatSystem.audio = audioManager;
-boars.forEach(b => b.combat = combatSystem);
-boars.forEach(b => b.audio = audioManager);
+for (const e of allEnemies) {
+  e.combat = combatSystem;
+  e.audio = audioManager;
+}
 const weaponAttachment = new WeaponAttachment(playerSystem, playerData);
 const dodgeButton = new DodgeButton(playerSystem);
 window.__dummy = trainingDummy;
 window.__boars = boars;
+window.__snakes = desertSnakes;
+window.__scorpions = desertScorpions;
 window.__combat = combatSystem;
 window.__weapon = weaponAttachment;
 window.__dodge = dodgeButton;
@@ -262,6 +277,8 @@ const wireSystem = {
     combatSystem.update(delta);
     weaponAttachment.update();
     for (const b of boars) b.update(delta, playerSystem.position);
+    for (const s of desertSnakes) s.update(delta, playerSystem.position);
+    for (const sc of desertScorpions) sc.update(delta, playerSystem.position);
     villageNPCs.update(delta);
 
     if (playerData.isDead) {
@@ -322,7 +339,7 @@ const debugSystem = {
     const timeStr = `${hh.toString().padStart(2, '0')}:${mm.toString().padStart(2, '0')}`;
     const info = game.renderer.info;
     const fpsColor = fpsData.fps >= 50 ? '#0f0' : fpsData.fps >= 30 ? '#ff0' : '#f44';
-    const alive = boars.filter(b => b.alive).length;
+    const alive = allEnemies.filter(e => e.alive).length;
     debugDiv.innerHTML =
       `<span style="color:${fpsColor}">FPS: ${fpsData.fps.toFixed(0)} (avg ${fpsData.avgFps.toFixed(0)}, min ${fpsData.minFps.toFixed(0)})</span>\n` +
       `calls: ${info.render.calls}  tris: ${(info.render.triangles/1000).toFixed(0)}k\n` +
@@ -332,7 +349,7 @@ const debugSystem = {
       `gold: ${playerData.gold}  lv: ${playerData.level}  hp: ${Math.round(playerData.health)}/${playerData.maxHealth}  sta: ${Math.round(playerData.stamina)}/${playerData.maxStamina}\n` +
       `hunger: ${Math.round(playerData.hunger)}/${playerData.maxHunger}\n` +
       `inv: ${playerData.inventory.length} items\n` +
-      `boars alive: ${alive}/${boars.length}\n` +
+      `enemies alive: ${alive}/${allEnemies.length}\n` +
       `altar: ${playerData.boundAltarId || 'none'}\n` +
       `<span style="color:#0ff">cached: ${cachedCount}</span>`;
   },

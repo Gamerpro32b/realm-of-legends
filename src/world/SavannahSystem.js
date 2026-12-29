@@ -4,7 +4,6 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import {
   ROCK_POSITIONS, HUNTER_CAMP, CAVE_ENTRANCE, TERMITE_MOUNDS,
-  WATERHOLE, RIVER_POINTS, RIVER_WIDTH,
 } from '../data/savannahLayout.js';
 
 export class SavannahSystem {
@@ -22,19 +21,16 @@ export class SavannahSystem {
     ktx2.detectSupport(game.renderer);
     this._loader.setKTX2Loader(ktx2);
 
-    this._riverMeshes = [];
     this._load();
   }
 
   async _load() {
     try {
-      const [rockGltf, campGltf, caveGltf, termiteGltf, riverGltf, waterGltf] = await Promise.all([
+      const [rockGltf, campGltf, caveGltf, termiteGltf] = await Promise.all([
         this._loader.loadAsync('/models/savannah/rock.glb'),
         this._loader.loadAsync('/models/savannah/camp.glb'),
         this._loader.loadAsync('/models/savannah/cave.glb'),
         this._loader.loadAsync('/models/savannah/termite_mound.glb'),
-        this._loader.loadAsync('/models/savannah/river_segment.glb'),
-        this._loader.loadAsync('/models/savannah/waterhole.glb'),
       ]);
 
       // Rocks (12 positions)
@@ -50,7 +46,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'sav_rock');
       }
 
-      // Hunter's Camp
+      // Abandoned tent / Hunter's Camp
       campGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       {
         const c = campGltf.scene.clone(true);
@@ -87,69 +83,12 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'termite_mound');
       }
 
-      // Waterhole — flush with terrain, scaled to radius
-      waterGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
-      if (WATERHOLE) {
-        const box = new THREE.Box3().setFromObject(waterGltf.scene);
-        const size = box.getSize(new THREE.Vector3());
-        const targetDiameter = (WATERHOLE.radius ?? 7) * 2;
-        const nativeDiameter = Math.max(size.x, size.z) || 15.2;
-        const scale = targetDiameter / nativeDiameter;
-
-        const c = waterGltf.scene.clone(true);
-        const y = this.terrain.heightAt(WATERHOLE.x, WATERHOLE.z) - 0.12;
-        c.position.set(WATERHOLE.x, y, WATERHOLE.z);
-        c.rotation.y = 0.6;
-        c.scale.setScalar(scale);
-        this.group.add(c);
-        if (this.collisions) this.collisions.addObstacle(WATERHOLE.x, WATERHOLE.z, (WATERHOLE.radius ?? 7) * 0.45, 'waterhole');
-      }
-
-      // Flowing river — chained segments along RIVER_POINTS
-      riverGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
-      if (RIVER_POINTS.length >= 2) {
-        const box = new THREE.Box3().setFromObject(riverGltf.scene);
-        const size = box.getSize(new THREE.Vector3());
-        const nativeSpan = Math.max(size.x, size.z) || 4.0;
-        const stepLength = nativeSpan * 0.8;
-        const scaleXZ = RIVER_WIDTH / nativeSpan;
-
-        for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
-          const a = RIVER_POINTS[i];
-          const b = RIVER_POINTS[i + 1];
-          const dx = b.x - a.x, dz = b.z - a.z;
-          const segLen = Math.hypot(dx, dz);
-          const angle = Math.atan2(dx, dz);
-          const count = Math.max(1, Math.round(segLen / stepLength));
-          for (let k = 0; k < count; k++) {
-            const t = count === 1 ? 0.5 : k / count;
-            const cx = a.x + dx * t;
-            const cz = a.z + dz * t;
-            const y = this.terrain.heightAt(cx, cz) - 0.18;
-            const c = riverGltf.scene.clone(true);
-            c.position.set(cx, y, cz);
-            c.rotation.y = angle;
-            c.scale.set(scaleXZ, 1.0, scaleXZ);
-            this.group.add(c);
-            this._riverMeshes.push(c);
-          }
-        }
-      }
-
-      console.log('[SavannahSystem] loaded: rock×' + ROCK_POSITIONS.length + ', camp, cave, termite×' + TERMITE_MOUNDS.length + ', waterhole, river segments=' + this._riverMeshes.length);
+      console.log('[SavannahSystem] loaded: rock×' + ROCK_POSITIONS.length + ', tent, cave, termite×' + TERMITE_MOUNDS.length);
     } catch (err) {
       console.warn('[SavannahSystem] load failed', err);
     }
   }
 
   setActive(active) { this.group.visible = active; }
-
-  update(elapsed = 0) {
-    // Lightweight water bobbing for river segments
-    if (!this.group.visible) return;
-    for (let i = 0; i < this._riverMeshes.length; i++) {
-      const m = this._riverMeshes[i];
-      m.position.y += Math.sin(elapsed * 2.0 + i) * 0.0004;
-    }
-  }
+  update() {}
 }
