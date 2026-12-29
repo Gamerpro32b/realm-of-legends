@@ -60,7 +60,8 @@ export const CACTUS_POSITIONS = [
   { x: -254, z: -72, scale: 1.1, rotationY: 4.5 },
 ];
 
-/** Natural rocky cliffs / large boulders along North, East, West and South corners */
+/** Natural rocky cliffs / large boulders along North, East, West and South boundaries.
+ *  East gap centered at z = 0 (width 12), South gap centered at x = -300 (width 12). */
 export const BOUNDARY_BOULDERS = [
   // North ridge
   { x: -350, z: -92, scale: 4.2, rotationY: 0.3 },
@@ -70,12 +71,12 @@ export const BOUNDARY_BOULDERS = [
   { x: -240, z: -93, scale: 4.6, rotationY: 3.1 },
   { x: -222, z: -92, scale: 4.1, rotationY: 1.8 },
   
-  // East boundary (road gap left at z ∈ [-6, 6])
+  // East boundary (gap at z ∈ [-6, 6] for entrance road)
   { x: -206, z: -14, scale: 4.4, rotationY: 0.7 },
   { x: -206, z: -32, scale: 4.8, rotationY: 2.5 },
   { x: -207, z: -52, scale: 4.2, rotationY: 1.1 },
   { x: -206, z: -74, scale: 4.6, rotationY: 3.4 },
-  { x: -206, z: 16, scale: 4.3, rotationY: 0.4 },
+  { x: -206, z: 14, scale: 4.3, rotationY: 0.4 },
   { x: -207, z: 38, scale: 4.7, rotationY: 2.0 },
   { x: -206, z: 58, scale: 4.1, rotationY: 1.6 },
   { x: -207, z: 78, scale: 4.5, rotationY: 3.8 },
@@ -89,10 +90,12 @@ export const BOUNDARY_BOULDERS = [
   { x: -397, z: 52, scale: 4.7, rotationY: 2.7 },
   { x: -396, z: 76, scale: 4.9, rotationY: 1.5 },
   
-  // South-west & south-east corners (keeping south exit road at x ∈ [-306, -294] open)
+  // South boundary (gap centered at x = -300, x ∈ [-306, -294] for exit road)
   { x: -382, z: 90, scale: 4.4, rotationY: 0.8 },
   { x: -356, z: 92, scale: 4.2, rotationY: 2.3 },
   { x: -330, z: 92, scale: 4.0, rotationY: 1.9 },
+  { x: -316, z: 92, scale: 4.0, rotationY: 1.4 },
+  { x: -284, z: 92, scale: 4.0, rotationY: 2.9 },
   { x: -268, z: 92, scale: 4.3, rotationY: 3.2 },
   { x: -240, z: 92, scale: 4.5, rotationY: 0.5 },
   { x: -214, z: 90, scale: 4.1, rotationY: 2.8 },

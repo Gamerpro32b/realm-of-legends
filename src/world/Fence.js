@@ -64,8 +64,10 @@ export class FenceSystem {
       }
     };
     for (const fixed of [-H, H]) {
+      // East/West walls — gap centered at Z = 0
       line('x', fixed, -H, -G);
       line('x', fixed, G, H);
+      // North/South walls — gap centered at X = 0
       line('z', fixed, -H, -G);
       line('z', fixed, G, H);
     }

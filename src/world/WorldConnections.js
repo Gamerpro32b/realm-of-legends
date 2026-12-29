@@ -1,13 +1,6 @@
 import * as THREE from 'three';
 import { ROAD_LINKS, ZONE_CENTERS } from '../config/worldLayoutConfig.js';
 
-/**
- * WorldConnections
- * - Builds roads and wooden arch gates for the CURRENT ZONE ONLY.
- * - On zone change call updateZone(zoneId) — the old zone's mesh is disposed,
- *   only the new zone's roads/gates are built.
- * - No other zone's geometry is ever in the scene → no cross-zone visibility, no FPS drag.
- */
 export class WorldConnections {
   constructor(game, terrainSystem) {
     this.game = game;
@@ -18,7 +11,6 @@ export class WorldConnections {
   }
 
   _clearGroup() {
-    // Dispose old meshes / geometry
     const toRemove = [];
     this.group.traverse(o => { if (o !== this.group) toRemove.push(o); });
     for (const o of toRemove) {
@@ -62,15 +54,6 @@ export class WorldConnections {
     this.group.add(mesh);
   }
 
-  _clampToZone(zoneId, p, maxR = 94) {
-    const c = ZONE_CENTERS[zoneId];
-    if (!c) return p;
-    const dx = p.x - c.x, dz = p.z - c.z;
-    const d = Math.hypot(dx, dz);
-    if (d <= maxR) return p;
-    return { x: c.x + dx / d * maxR, z: c.z + dz / d * maxR };
-  }
-
   _buildOneGate(x, z, rotationY, mat) {
     const g = new THREE.Group();
     const y = this.terrain.heightAt(x, z);
@@ -93,6 +76,23 @@ export class WorldConnections {
     this.group.add(g);
   }
 
+  _exits(zoneId) {
+    const c = ZONE_CENTERS[zoneId];
+    const out = [];
+    for (const d of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
+      let best = null, bestDist = Infinity;
+      for (const [id, o] of Object.entries(ZONE_CENTERS)) {
+        if (id === zoneId) continue;
+        const dx = o.x - c.x, dz = o.z - c.z;
+        if (dx * d.x + dz * d.z <= 0) continue;
+        const dist = Math.abs(dx) + Math.abs(dz);
+        if (dist < bestDist) { bestDist = dist; best = id; }
+      }
+      if (best) out.push({ dir: d, to: best });
+    }
+    return out;
+  }
+
   updateZone(zoneId) {
     if (this._currentZone === zoneId) return;
     this._currentZone = zoneId;
@@ -107,32 +107,14 @@ export class WorldConnections {
     });
     const gateMat = new THREE.MeshStandardMaterial({ color: 0x4a2f18, roughness: 0.95 });
 
-    // Build only roads + gates that touch THIS zone.
-    for (const road of ROAD_LINKS) {
-      if (road.from !== zoneId && road.to !== zoneId) continue;
-      // Clamped road segment inside this zone (from its boundary to the zone's road-mouth)
-      const a = ZONE_CENTERS[road.from], b = ZONE_CENTERS[road.to];
-      if (!a || !b) continue;
-      const dx = b.x - a.x, dz = b.z - a.z;
-      const len = Math.hypot(dx, dz) || 1;
-      const nx = dx / len, nz = dz / len;
-
-      // Pick correct direction: the road points OUT of this zone
-      const outNx = (zoneId === road.from) ? nx : -nx;
-      const outNz = (zoneId === road.from) ? nz : -nz;
-
-      // Road inside this zone: from near edge (92 m) back toward zone centre (16 m inside)
-      const startEdge = { x: center.x + outNx * 92, z: center.z + outNz * 92 };
-      const startMid  = { x: center.x + outNx * 16, z: center.z + outNz * 16 };
-      const wps = [startMid, startEdge];
-      for (let i = 0; i < wps.length - 1; i++) {
-        this._buildStrip(roadMat, wps[i], wps[i + 1], road.width, 20);
-      }
-
-      // Gate at the boundary edge — aligned with the road
-      this._buildOneGate(startEdge.x, startEdge.z, Math.atan2(outNx, outNz), gateMat);
+    for (const ex of this._exits(zoneId)) {
+      const d = ex.dir;
+      if (zoneId === 'starting_village' && d.z === 1) continue;
+      const a = { x: center.x + d.x * 16, z: center.z + d.z * 16 };
+      const b = { x: center.x + d.x * 90, z: center.z + d.z * 90 };
+      this._buildStrip(roadMat, a, b, 3.5, 20);
+      this._buildOneGate(b.x, b.z, Math.atan2(d.x, d.z), gateMat);
     }
-
     console.log('[WorldConnections] built for zone:', zoneId);
   }
 

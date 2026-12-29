@@ -110,7 +110,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'termite_mound');
       }
 
-      // Natural Boundary Boulders (lightweight boulder_lite + solid collision + frustum culling)
+      // Natural Boundary Boulders
       boulderGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = true; } });
       for (const p of BOUNDARY_BOULDERS) {
         const c = boulderGltf.scene.clone(true);
@@ -123,7 +123,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, s * 0.75, 'boundary_boulder');
       }
 
-      // Solid perimeter walls (only East road & South road gaps open)
+      // Solid perimeter walls aligned with gates
       if (this.collisions) {
         for (let x = -398; x <= -202; x += 2) this.collisions.addObstacle(x, -96, 1.8, 'bound_n');
         for (let z = -96; z <= 96; z += 2) this.collisions.addObstacle(-398, z, 1.8, 'bound_w');
@@ -132,7 +132,7 @@ export class SavannahSystem {
           this.collisions.addObstacle(-202, z, 1.8, 'bound_e');
         }
         for (let x = -398; x <= -202; x += 2) {
-          if (x >= -306 && x <= -294) continue;
+          if (x >= -305 && x <= -295) continue;
           this.collisions.addObstacle(x, 96, 1.8, 'bound_s');
         }
       }
@@ -146,9 +146,9 @@ export class SavannahSystem {
       if (mountainMesh) {
         mountainMesh.castShadow = false;
         mountainMesh.receiveShadow = false;
-        mountainMesh.frustumCulled = false;
         for (const m of MOUNTAIN_SILHOUETTES) {
           const c = new THREE.Mesh(mountainMesh.geometry, mountainMesh.material);
+          c.frustumCulled = true;
           const y = this.terrain.heightAt(m.x, m.z) - 4;
           c.position.set(m.x, y, m.z);
           c.rotation.y = m.rotationY ?? 0;
