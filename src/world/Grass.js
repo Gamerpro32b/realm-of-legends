@@ -62,10 +62,17 @@ export class GrassSystem {
     }
   }
 
-  /** Tint grass per zone; both zones have grass. */
+  /** Tint grass per zone. Rainforest hides generic grass. */
   setZone(zoneId) {
     if (zoneId === this.zoneId) return;
     this.zoneId = zoneId;
+
+    if (zoneId === 'ancient_rainforest') {
+      for (const inst of this._instances) inst.visible = false;
+      return;
+    }
+
+    for (const inst of this._instances) inst.visible = true;
     const isSavannah = zoneId === 'golden_savannah';
     for (const m of this._materials) {
       if (m.color) m.color.setHex(isSavannah ? 0xb8a04a : 0xffffff);
@@ -169,6 +176,7 @@ export class GrassSystem {
 
   _applyCulling() {
     if (this._instances.length === 0) return;
+    if (this.zoneId === 'ancient_rainforest') return;
     const player = this.game.systems.find(s => s.__isPlayerSystem === true);
     const px = player ? player.position.x : 0;
     const pz = player ? player.position.z : 0;
@@ -196,6 +204,7 @@ export class GrassSystem {
   recenterAt(cx, cz) {
     this.centerX = cx;
     this.centerZ = cz;
+    if (this.zoneId === 'ancient_rainforest') return;
     this._generatePlacements(cx, cz);
     this._placementTypes = [];
     for (let b = 0; b < this._instances.length; b++) {
@@ -206,6 +215,7 @@ export class GrassSystem {
   }
 
   update(delta, _elapsed) {
+    if (this.zoneId === 'ancient_rainforest') return;
     if (!this._weather) {
       this._weather = this.game.systems.find(
         s => s.constructor && s.constructor.name === 'WeatherSystem'

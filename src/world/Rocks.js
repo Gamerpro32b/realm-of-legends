@@ -7,7 +7,8 @@ export class RockSystem {
     this.terrain = terrainSystem;
 
     this.countVillage  = options.count ?? 60;
-    this.countSavannah = 0; // savannah rocks come from SavannahSystem layout
+    this.countSavannah = 0;
+    this.countRainforest = 0;
     this.count = this.countVillage;
     this.areaSize   = options.areaSize   ?? 180;
     this.minSpacing = options.minSpacing ?? 4;
@@ -43,7 +44,10 @@ export class RockSystem {
 
   async _loadForZone(zoneId) {
     this.zoneId = zoneId;
-    this.count = zoneId === 'golden_savannah' ? this.countSavannah : this.countVillage;
+    if (zoneId === 'golden_savannah') this.count = this.countSavannah;
+    else if (zoneId === 'ancient_rainforest') this.count = this.countRainforest;
+    else this.count = this.countVillage;
+
     this._disposeInstances();
 
     if (this.count === 0) {

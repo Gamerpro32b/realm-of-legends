@@ -41,7 +41,7 @@ export class TreeSystem {
     this._disposeInstances();
     this._placements = [];
 
-    if (zoneId === 'golden_savannah') {
+    if (zoneId === 'golden_savannah' || zoneId === 'ancient_rainforest') {
       this.template = null;
       return;
     }
@@ -192,7 +192,7 @@ export class TreeSystem {
 
   recenterAt(cx, cz) {
     this.centerX = cx; this.centerZ = cz;
-    if (this.zoneId === 'golden_savannah') { this._placements = []; return; }
+    if (this.zoneId === 'golden_savannah' || this.zoneId === 'ancient_rainforest') { this._placements = []; return; }
     this._generatePlacements(cx, cz);
     this._registerCollisions();
     this._applyCulling();

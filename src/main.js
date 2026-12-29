@@ -41,6 +41,7 @@ import { VillageNPCs } from './world/VillageNPCs.js';
 import { AudioManager } from './systems/AudioManager.js';
 import { WorldConnections } from './world/WorldConnections.js';
 import { SavannahSystem } from './world/SavannahSystem.js';
+import { RainforestSystem } from './world/RainforestSystem.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -118,6 +119,7 @@ let villageSystem = null;
 let npcSystem = null;
 let worldConnections = null;
 let savannahSystem = null;
+let rainforestSystem = null;
 
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle'; weatherBtn.textContent = 'Weather: Clear';
@@ -167,11 +169,12 @@ function applyZoneToSystems(zoneId) {
 
   const inVillage = zoneId === 'starting_village';
   const inSavannah = zoneId === 'golden_savannah';
+  const inRainforest = zoneId === 'ancient_rainforest';
 
   if (worldConnections) worldConnections.updateZone(zoneId);
   if (savannahSystem) savannahSystem.setActive(inSavannah);
+  if (rainforestSystem) rainforestSystem.setActive(inRainforest);
 
-  // Hide starting village, NPCs, fence, buildings, boars and dummy when not in village
   if (villageSystem) setGroupVisible(villageSystem, inVillage);
   if (villageNPCs) {
     if (villageNPCs.npcs) for (const n of villageNPCs.npcs) if (n.model) n.model.visible = inVillage;
@@ -211,7 +214,6 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
 
     playerSystem.position.x = tx; playerSystem.position.z = tz;
     playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
-    if (collisionsSystem.obstacles) collisionsSystem.obstacles.length = 0;
     terrainSystem.setZoneTerrain(nextZone.config.terrain);
     terrainSystem.rebuildAt(nextZone.x, nextZone.z);
     treeSystem.recenterAt(nextZone.x, nextZone.z);
@@ -305,6 +307,7 @@ const wireSystem = {
     for (const sc of desertScorpions) sc.update(delta, playerSystem.position);
     villageNPCs.update(delta);
     if (savannahSystem) savannahSystem.update(delta, elapsed);
+    if (rainforestSystem) rainforestSystem.update(delta, elapsed);
 
     if (playerData.isDead) {
       playerSystem.input.x = 0; playerSystem.input.y = 0;
@@ -409,6 +412,11 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     game.addSystem(savannahSystem);
     window.__savannah = savannahSystem;
     savannahSystem.setActive(startZone?.id === 'golden_savannah');
+
+    rainforestSystem = new RainforestSystem(game, terrainSystem, collisionsSystem);
+    game.addSystem(rainforestSystem);
+    window.__rainforest = rainforestSystem;
+    rainforestSystem.setActive(startZone?.id === 'ancient_rainforest');
 
     applyZoneToSystems(startZone?.id || 'starting_village');
 
