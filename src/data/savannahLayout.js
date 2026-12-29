@@ -27,14 +27,14 @@ export const CAVE_ENTRANCE = { x: -305, z: -88, rotationY: 0 };
 
 /** SECTION A — Desert Entrance: giant snake territory beside the east road */
 export const SNAKE_SPAWNS = [
-  { x: -226, z: 14 },
-  { x: -238, z: 16 },
-  { x: -222, z: -14 },
+  { x: -252, z: 15 },
+  { x: -264, z: 18 },
+  { x: -246, z: -16 },
 ];
 
 /** SECTION B — Desert Exit: giant scorpion territory beside the south exit road */
 export const SCORPION_SPAWNS = [
-  { x: -286, z: 74 },
-  { x: -314, z: 78 },
-  { x: -290, z: 82 },
+  { x: -274, z: 66 },
+  { x: -326, z: 68 },
+  { x: -282, z: 74 },
 ];
