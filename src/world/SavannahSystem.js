@@ -54,7 +54,7 @@ export class SavannahSystem {
         this._loader.loadAsync('/models/savannah/camp.glb'),
         this._loader.loadAsync('/models/savannah/cave.glb'),
         this._loader.loadAsync('/models/savannah/termite_mound.glb'),
-        this._loader.loadAsync('/models/savannah/boulder.glb'),
+        this._loader.loadAsync('/models/savannah/boulder_lite.glb'),
         this._loader.loadAsync('/models/savannah/mountain.glb'),
         this._loader.loadAsync('/models/savannah/cactus.glb'),
         this._loader.loadAsync('/models/player_lite.glb'),
@@ -110,8 +110,8 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'termite_mound');
       }
 
-      // Natural Boundary Boulders
-      boulderGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
+      // Natural Boundary Boulders (lightweight boulder_lite + solid collision + frustum culling)
+      boulderGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = true; } });
       for (const p of BOUNDARY_BOULDERS) {
         const c = boulderGltf.scene.clone(true);
         const y = this.terrain.heightAt(p.x, p.z) - 0.5;
@@ -120,24 +120,17 @@ export class SavannahSystem {
         const s = p.scale ?? 4.0;
         c.scale.set(s, s * 1.6, s);
         this.group.add(c);
+        if (this.collisions) this.collisions.addObstacle(p.x, p.z, s * 0.75, 'boundary_boulder');
       }
 
-      // Solid boundary collision walls (only East road and South road gaps open)
+      // Solid perimeter walls (only East road & South road gaps open)
       if (this.collisions) {
-        // North wall (z = -96) solid across
-        for (let x = -398; x <= -202; x += 2) {
-          this.collisions.addObstacle(x, -96, 1.8, 'bound_n');
-        }
-        // West wall (x = -398) solid across
-        for (let z = -96; z <= 96; z += 2) {
-          this.collisions.addObstacle(-398, z, 1.8, 'bound_w');
-        }
-        // East wall (x = -202) — open ONLY around z ∈ [-5, 5] for entrance road
+        for (let x = -398; x <= -202; x += 2) this.collisions.addObstacle(x, -96, 1.8, 'bound_n');
+        for (let z = -96; z <= 96; z += 2) this.collisions.addObstacle(-398, z, 1.8, 'bound_w');
         for (let z = -96; z <= 96; z += 2) {
           if (z >= -5 && z <= 5) continue;
           this.collisions.addObstacle(-202, z, 1.8, 'bound_e');
         }
-        // South wall (z = 96) — open ONLY around x ∈ [-306, -294] for exit road
         for (let x = -398; x <= -202; x += 2) {
           if (x >= -306 && x <= -294) continue;
           this.collisions.addObstacle(x, 96, 1.8, 'bound_s');

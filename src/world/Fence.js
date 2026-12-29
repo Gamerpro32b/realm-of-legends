@@ -4,6 +4,7 @@ import { assetManager } from '../assets/AssetManager.js';
 export class FenceSystem {
   constructor(game, terrain, collisions, options = {}) {
     this.game = game;
+    this.root = options.parent || game.scene;
     this.terrain = terrain;
     this.collisions = collisions;
     this.half = options.half ?? 88;
@@ -44,7 +45,7 @@ export class FenceSystem {
       inst.receiveShadow = true;
       inst.frustumCulled = false;
       inst.count = 0;
-      this.game.scene.add(inst);
+      this.root.add(inst);
       this._instances.push(inst);
     });
     console.log('[FenceSystem] segments:', this._placements.length, 'piece length:', len.toFixed(2));
@@ -63,10 +64,8 @@ export class FenceSystem {
       }
     };
     for (const fixed of [-H, H]) {
-      // West/East walls — gate at Z ∈ [-G, G]
       line('x', fixed, -H, -G);
       line('x', fixed, G, H);
-      // North/South walls — gate at X ∈ [-G, G]
       line('z', fixed, -H, -G);
       line('z', fixed, G, H);
     }

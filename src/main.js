@@ -115,6 +115,7 @@ game.addSystem(villageNPCs);
 window.__villageNPCs = villageNPCs;
 
 let villageSystem = null;
+let npcSystem = null;
 let worldConnections = null;
 let savannahSystem = null;
 
@@ -170,12 +171,16 @@ function applyZoneToSystems(zoneId) {
   if (worldConnections) worldConnections.updateZone(zoneId);
   if (savannahSystem) savannahSystem.setActive(inSavannah);
 
-  // Hide starting village and its vegetation when in Savannah (and vice versa)
+  // Hide starting village, NPCs, fence, buildings, boars and dummy when not in village
   if (villageSystem) setGroupVisible(villageSystem, inVillage);
   if (villageNPCs) {
     if (villageNPCs.npcs) for (const n of villageNPCs.npcs) if (n.model) n.model.visible = inVillage;
     if (villageNPCs.villagers) for (const v of villageNPCs.villagers) if (v.model) v.model.visible = inVillage;
   }
+  if (npcSystem && npcSystem.npcs) for (const n of npcSystem.npcs) if (n.model) n.model.visible = inVillage;
+  const dummyObj = trainingDummy && (trainingDummy.group || trainingDummy.mesh || trainingDummy.model);
+  if (dummyObj) dummyObj.visible = inVillage;
+
   treeSystem.meshGroups?.forEach(g => g.visible = inVillage);
   rockSystem.meshGroups?.forEach(g => g.visible = inVillage);
   grassSystem.meshGroups?.forEach(g => g.visible = inVillage);
@@ -391,7 +396,7 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
       villageSystem = new VillageSystem(game, terrainSystem, collisionsSystem, startZone.config);
       await villageSystem.load();
       game.addSystem(villageSystem);
-      const npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI, foodMarketUI, alchemistUI, elderHallUI);
+      npcSystem = new NPCSystem(game, terrainSystem, collisionsSystem, villageSystem, shopUI, traderUI, foodMarketUI, alchemistUI, elderHallUI);
       game.addSystem(npcSystem);
       window.__npcs = npcSystem;
     }

@@ -16,6 +16,9 @@ export class VillageSystem {
     this.buildings = null;
     this.fence = null;
 
+    this.group = new THREE.Group();
+    game.scene.add(this.group);
+
     this._texMud = VillageTextures.mudBrick();
     this._texThatch = VillageTextures.thatch();
 
@@ -63,7 +66,6 @@ export class VillageSystem {
     this._buildShops();
     this._buildCentralSquare();
     this._buildEntranceGate();
-    // North exit gate removed — no road leads north from the village.
     this._buildTrainingGround(this.POS.training.x, this.POS.training.z);
     this._buildGrassEdges();
 
@@ -83,7 +85,7 @@ export class VillageSystem {
   }
 
   _buildShops() {
-    this.buildings = new BuildingSystem(this.game, this.terrain, this.collisions);
+    this.buildings = new BuildingSystem(this.game, this.terrain, this.collisions, this.group);
     const P = this.POS;
     this.buildings.addShop({ id: 'blacksmith', name: 'BLACKSMITH',     x: P.blacksmith.x,    z: P.blacksmith.z,    w: 7,  d: 6, forge: true });
     this.buildings.addShop({ id: 'alchemist',  name: 'ALCHEMIST',      x: P.alchemist.x,     z: P.alchemist.z,     w: 6,  d: 6 });
@@ -179,7 +181,7 @@ export class VillageSystem {
     const mesh = new THREE.Mesh(merged, material);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
-    this.game.scene.add(mesh);
+    this.group.add(mesh);
   }
 
   _buildCentralSquare() {
@@ -204,10 +206,10 @@ export class VillageSystem {
     const emberGeo = new THREE.CircleGeometry(0.55, 10); emberGeo.rotateX(-Math.PI / 2);
     const embers = new THREE.Mesh(emberGeo, this._matFire);
     embers.position.set(0, fy + 0.09, 0);
-    this.game.scene.add(embers);
+    this.group.add(embers);
     const fireLight = new THREE.PointLight(0xff8833, 1.4, 12, 2);
     fireLight.position.set(0, fy + 1.05, 0);
-    this.game.scene.add(fireLight);
+    this.group.add(fireLight);
     this._fires.push({ light: fireLight, embers });
     if (this.collisions) this.collisions.addObstacle(0, 0, 1.2);
 
@@ -235,7 +237,6 @@ export class VillageSystem {
   }
 
   _buildNorthernExit() {
-    // Kept for reference — unused now (no road goes north from the village).
     const x = this.POS.northExit.x, z = this.POS.northExit.z;
     const y = this.terrain.heightAt(x, z);
     const postGeo = new THREE.CylinderGeometry(0.35, 0.4, 5.6, 8);
@@ -293,7 +294,7 @@ export class VillageSystem {
       stall.position.set(fx, fy, fz);
       stall.rotation.y = R;
       stall.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
-      this.game.scene.add(stall);
+      this.group.add(stall);
 
       this.collisions.addBox(fx, fz, 1.6, 1.4, R, 'food_stall');
       console.log('[VillageSystem] stall_bread placed at', fx, fz);
@@ -303,7 +304,7 @@ export class VillageSystem {
 
     try {
       this.fence = new FenceSystem(this.game, this.terrain, this.collisions, {
-        half: 88, gateHalf: 4.2, cullDistance: 30,
+        half: 88, gateHalf: 4.2, cullDistance: 30, parent: this.group,
       });
       await this.fence.load();
       this.game.addSystem(this.fence);
@@ -324,7 +325,7 @@ export class VillageSystem {
         const by = this.terrain.heightAt(p.x, p.z);
         b.position.set(p.x, by, p.z);
         b.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
-        this.game.scene.add(b);
+        this.group.add(b);
       }
       console.log('[VillageSystem] 2 barrels placed');
     } catch (err) {
@@ -344,7 +345,7 @@ export class VillageSystem {
         const sy = this.terrain.heightAt(p.x, p.z);
         s.position.set(p.x, sy, p.z);
         s.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
-        this.game.scene.add(s);
+        this.group.add(s);
       }
       console.log('[VillageSystem] 2 sack piles placed');
     } catch (err) {

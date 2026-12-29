@@ -60,9 +60,9 @@ export const CACTUS_POSITIONS = [
   { x: -254, z: -72, scale: 1.1, rotationY: 4.5 },
 ];
 
-/** Natural rocky cliffs / large boulders along North, East and West boundaries */
+/** Natural rocky cliffs / large boulders along North, East, West and South corners */
 export const BOUNDARY_BOULDERS = [
-  // North ridge (z ≈ -92 to -98) — reinforced around cave entrance
+  // North ridge
   { x: -350, z: -92, scale: 4.2, rotationY: 0.3 },
   { x: -330, z: -94, scale: 4.8, rotationY: 1.4 },
   { x: -280, z: -93, scale: 4.5, rotationY: 2.2 },
@@ -70,7 +70,7 @@ export const BOUNDARY_BOULDERS = [
   { x: -240, z: -93, scale: 4.6, rotationY: 3.1 },
   { x: -222, z: -92, scale: 4.1, rotationY: 1.8 },
   
-  // East boundary (x ≈ -205) — leaving road gap at z ∈ [-6, 6]
+  // East boundary (road gap left at z ∈ [-6, 6])
   { x: -206, z: -14, scale: 4.4, rotationY: 0.7 },
   { x: -206, z: -32, scale: 4.8, rotationY: 2.5 },
   { x: -207, z: -52, scale: 4.2, rotationY: 1.1 },
@@ -80,7 +80,7 @@ export const BOUNDARY_BOULDERS = [
   { x: -206, z: 58, scale: 4.1, rotationY: 1.6 },
   { x: -207, z: 78, scale: 4.5, rotationY: 3.8 },
   
-  // West boundary (x ≈ -396)
+  // West boundary
   { x: -396, z: -78, scale: 5.0, rotationY: 0.6 },
   { x: -396, z: -52, scale: 4.6, rotationY: 2.1 },
   { x: -397, z: -26, scale: 5.2, rotationY: 1.3 },
@@ -89,7 +89,7 @@ export const BOUNDARY_BOULDERS = [
   { x: -397, z: 52, scale: 4.7, rotationY: 2.7 },
   { x: -396, z: 76, scale: 4.9, rotationY: 1.5 },
   
-  // South-west corner & south-east corner filler (keeping south road at x ∈ [-306, -294] open)
+  // South-west & south-east corners (keeping south exit road at x ∈ [-306, -294] open)
   { x: -382, z: 90, scale: 4.4, rotationY: 0.8 },
   { x: -356, z: 92, scale: 4.2, rotationY: 2.3 },
   { x: -330, z: 92, scale: 4.0, rotationY: 1.9 },
@@ -98,11 +98,9 @@ export const BOUNDARY_BOULDERS = [
   { x: -214, z: 90, scale: 4.1, rotationY: 2.8 },
 ];
 
-/** Distant mountain silhouettes outside the playable area */
+/** Distant mountain silhouettes outside the playable area (North and West only) */
 export const MOUNTAIN_SILHOUETTES = [
   { x: -300, z: -145, scaleX: 85, scaleY: 34, scaleZ: 45, rotationY: 0 },
   { x: -430, z: -110, scaleX: 75, scaleY: 28, scaleZ: 40, rotationY: 0.6 },
-  { x: -175, z: -110, scaleX: 70, scaleY: 26, scaleZ: 38, rotationY: -0.5 },
   { x: -450, z: 20, scaleX: 75, scaleY: 30, scaleZ: 42, rotationY: 1.4 },
-  { x: -155, z: 20, scaleX: 70, scaleY: 26, scaleZ: 38, rotationY: -1.2 },
 ];

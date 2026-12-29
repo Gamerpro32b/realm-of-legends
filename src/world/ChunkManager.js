@@ -1,9 +1,8 @@
 /**
  * ChunkManager — Zone Gate Manager.
  * - Detects when the player reaches a zone's safe boundary.
- * - Stores the exit direction so main.js can place the player at the
- *   matching entrance of the next zone.
- * - Clamps the player back if no zone exists in that direction.
+ * - Only allows zone transition when crossing through the road gate.
+ * - Clamps the player back if no zone exists or if not on a gate.
  */
 export class ChunkManager {
   constructor(game, systems, options = {}) {
@@ -16,7 +15,6 @@ export class ChunkManager {
     this._cooldown = 0;
     this._loading = false;
 
-    // Direction the player exited in: { x: -1|0|1, z: -1|0|1 }
     this.lastDirection = { x: 0, z: 0 };
   }
 
@@ -52,13 +50,18 @@ export class ChunkManager {
     else if (localZ < -halfD) dirZ = -1;
 
     if ((dirX !== 0 || dirZ !== 0) && this._cooldown <= 0) {
+      const G = 7; // road gate half-width in metres
+      const onGate =
+        (dirX !== 0 && dirZ === 0 && Math.abs(localZ) <= G) ||
+        (dirZ !== 0 && dirX === 0 && Math.abs(localX) <= G);
+
       const nextZone = this._findNextZone(z, dirX, dirZ);
-      if (nextZone) {
+      if (nextZone && onGate) {
         this.lastDirection = { x: dirX, z: dirZ };
         this._loading = true;
         this._cooldown = 3.0;
         if (this.onZoneBoundary) this.onZoneBoundary(nextZone, z);
-      } else {
+      } else if (!nextZone || !onGate) {
         this._player.position.x -= dirX * 1.2;
         this._player.position.z -= dirZ * 1.2;
       }

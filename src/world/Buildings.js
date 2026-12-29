@@ -19,10 +19,12 @@ function scaleBoxUV(g, w, h, d, tile) {
 }
 
 export class BuildingSystem {
-  constructor(game, terrain, collisions) {
+  constructor(game, terrain, collisions, parent = null) {
     this.game = game;
     this.terrain = terrain;
     this.collisions = collisions;
+    this.root = parent || game.scene;
+
     this.shops = [];
     this._player = null;
     this._plasterMats = [];
@@ -231,8 +233,8 @@ export class BuildingSystem {
     wallMesh.receiveShadow = true;
     timberMesh.castShadow = false;
     timberMesh.receiveShadow = true;
-    this.game.scene.add(wallMesh);
-    this.game.scene.add(timberMesh);
+    this.root.add(wallMesh);
+    this.root.add(timberMesh);
 
     const roofMat = new THREE.MeshStandardMaterial({
       map: this._shingle, color: 0xb8b8b8, roughness: 1.0,
@@ -244,14 +246,14 @@ export class BuildingSystem {
     roof.position.set(x, baseY + H + 0.85, z);
     roof.rotation.y = R;
     roof.castShadow = true; roof.receiveShadow = true;
-    this.game.scene.add(roof);
+    this.root.add(roof);
 
     const signMat = new THREE.MeshLambertMaterial({ map: this._signTexture(name) });
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.48), signMat);
     const sp = W2(0, hd + T / 2 + 0.06);
     sign.position.set(sp.x, baseY + 2.85, sp.z);
     sign.rotation.y = R;
-    this.game.scene.add(sign);
+    this.root.add(sign);
 
     this.collisions.addZone(id, x, z, hw - 0.2, hd - 0.2, R);
 
@@ -265,7 +267,7 @@ export class BuildingSystem {
       if (!list.length) return;
       const mesh = new THREE.Mesh(mergeGeometries(list, false), mat);
       mesh.castShadow = cast; mesh.receiveShadow = true;
-      this.game.scene.add(mesh);
+      this.root.add(mesh);
       list.length = 0;
     };
     add(this._s.floor, this.matFloor, false);
