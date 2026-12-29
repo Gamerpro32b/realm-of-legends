@@ -152,15 +152,34 @@ const chunkManager = new ChunkManager(game, {
   collisions: collisionsSystem, zones: zoneSystem,
 }, { triggerMargin: 4 });
 
+function setGroupVisible(obj, visible) {
+  if (!obj) return;
+  if (obj.group) obj.group.visible = visible;
+  else if (obj.scene) obj.scene.visible = visible;
+}
+
 function applyZoneToSystems(zoneId) {
   terrainSystem.setZone(zoneId);
   treeSystem.setZone(zoneId);
   rockSystem.setZone(zoneId);
   grassSystem.setZone(zoneId);
-  if (worldConnections) worldConnections.updateZone(zoneId);
-  if (savannahSystem) savannahSystem.setActive(zoneId === 'golden_savannah');
+
   const inVillage = zoneId === 'starting_village';
   const inSavannah = zoneId === 'golden_savannah';
+
+  if (worldConnections) worldConnections.updateZone(zoneId);
+  if (savannahSystem) savannahSystem.setActive(inSavannah);
+
+  // Hide starting village and its vegetation when in Savannah (and vice versa)
+  if (villageSystem) setGroupVisible(villageSystem, inVillage);
+  if (villageNPCs) {
+    if (villageNPCs.npcs) for (const n of villageNPCs.npcs) if (n.model) n.model.visible = inVillage;
+    if (villageNPCs.villagers) for (const v of villageNPCs.villagers) if (v.model) v.model.visible = inVillage;
+  }
+  treeSystem.meshGroups?.forEach(g => g.visible = inVillage);
+  rockSystem.meshGroups?.forEach(g => g.visible = inVillage);
+  grassSystem.meshGroups?.forEach(g => g.visible = inVillage);
+
   for (const b of boars) b.setActive(inVillage);
   for (const s of desertSnakes) s.setActive(inSavannah);
   for (const sc of desertScorpions) sc.setActive(inSavannah);

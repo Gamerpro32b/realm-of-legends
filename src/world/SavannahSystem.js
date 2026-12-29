@@ -31,7 +31,6 @@ export class SavannahSystem {
     this._player = null;
     this._camera = null;
 
-    // Stranger state
     this.stranger = null;
     this._strangerModel = null;
     this._strangerMixer = null;
@@ -41,9 +40,6 @@ export class SavannahSystem {
     this._dialogWrap = null;
     this._dialogText = null;
     this._vignette = null;
-    this._talkCheckTimer = 0;
-
-    // Dust particles
     this._dust = null;
 
     this._buildStrangerUI();
@@ -64,7 +60,7 @@ export class SavannahSystem {
         this._loader.loadAsync('/models/player_lite.glb'),
       ]);
 
-      // Existing rocks
+      // Rocks
       rockGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       for (const p of ROCK_POSITIONS) {
         const c = rockGltf.scene.clone(true);
@@ -77,7 +73,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'sav_rock');
       }
 
-      // Abandoned tent / Hunter's Camp
+      // Tent / Camp
       campGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       {
         const c = campGltf.scene.clone(true);
@@ -89,7 +85,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(HUNTER_CAMP.x, HUNTER_CAMP.z, 3.5, 'camp');
       }
 
-      // Cave entrance
+      // Cave
       caveGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
       {
         const c = caveGltf.scene.clone(true);
@@ -114,7 +110,7 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 1.0 * s, 'termite_mound');
       }
 
-      // Natural Boundary Boulders (North, East with road gap, West, South corners)
+      // Natural Boundary Boulders
       boulderGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       for (const p of BOUNDARY_BOULDERS) {
         const c = boulderGltf.scene.clone(true);
@@ -124,37 +120,36 @@ export class SavannahSystem {
         const s = p.scale ?? 4.0;
         c.scale.set(s, s * 1.6, s);
         this.group.add(c);
-        if (this.collisions) this.collisions.addObstacle(p.x, p.z, s * 0.75, 'boundary_rock');
       }
 
-      // Invisible collision barriers behind scenery to prevent escape
+      // Solid boundary collision walls (only East road and South road gaps open)
       if (this.collisions) {
-        // North barrier
-        for (let x = -392; x <= -208; x += 8) this.collisions.addObstacle(x, -97, 4.5, 'bound_n');
-        // West barrier
-        for (let z = -94; z <= 94; z += 8) this.collisions.addObstacle(-401, z, 4.5, 'bound_w');
-        // East barrier (leaving road gap z in [-5, 5])
-        for (let z = -94; z <= 94; z += 8) {
-          if (z > -6 && z < 6) continue;
-          this.collisions.addObstacle(-201, z, 4.5, 'bound_e');
+        // North wall (z = -96) solid across
+        for (let x = -398; x <= -202; x += 2) {
+          this.collisions.addObstacle(x, -96, 1.8, 'bound_n');
         }
-        // South barrier (leaving exit road gap x in [-306, -294])
-        for (let x = -392; x <= -208; x += 8) {
-          if (x > -308 && x < -292) continue;
-          this.collisions.addObstacle(x, 97, 4.5, 'bound_s');
+        // West wall (x = -398) solid across
+        for (let z = -96; z <= 96; z += 2) {
+          this.collisions.addObstacle(-398, z, 1.8, 'bound_w');
+        }
+        // East wall (x = -202) — open ONLY around z ∈ [-5, 5] for entrance road
+        for (let z = -96; z <= 96; z += 2) {
+          if (z >= -5 && z <= 5) continue;
+          this.collisions.addObstacle(-202, z, 1.8, 'bound_e');
+        }
+        // South wall (z = 96) — open ONLY around x ∈ [-306, -294] for exit road
+        for (let x = -398; x <= -202; x += 2) {
+          if (x >= -306 && x <= -294) continue;
+          this.collisions.addObstacle(x, 96, 1.8, 'bound_s');
         }
       }
 
-      // Distant Mountain Silhouettes (Terrain mesh only for performance)
+      // Distant mountains (Terrain mesh only)
       let mountainMesh = null;
       mountainGltf.scene.traverse(o => {
-        if (o.isMesh && o.name.toLowerCase().includes('terrain')) {
-          mountainMesh = o;
-        }
+        if (o.isMesh && o.name.toLowerCase().includes('terrain')) mountainMesh = o;
       });
-      if (!mountainMesh) {
-        mountainGltf.scene.traverse(o => { if (o.isMesh && !mountainMesh) mountainMesh = o; });
-      }
+      if (!mountainMesh) mountainGltf.scene.traverse(o => { if (o.isMesh && !mountainMesh) mountainMesh = o; });
       if (mountainMesh) {
         mountainMesh.castShadow = false;
         mountainMesh.receiveShadow = false;
@@ -169,7 +164,7 @@ export class SavannahSystem {
         }
       }
 
-      // Scattered Cacti
+      // Scattered cacti
       cactusGltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       for (const p of CACTUS_POSITIONS) {
         const c = cactusGltf.scene.clone(true);
@@ -182,10 +177,10 @@ export class SavannahSystem {
         if (this.collisions) this.collisions.addObstacle(p.x, p.z, 0.5 * s, 'cactus');
       }
 
-      // Mysterious Desert Stranger outside the front of the tent
+      // Stranger
       this._spawnStranger(npcGltf);
 
-      console.log('[SavannahSystem] loaded: rocks, tent, cave, termites, boundaries, mountains, cacti, stranger');
+      console.log('[SavannahSystem] loaded');
     } catch (err) {
       console.warn('[SavannahSystem] load failed', err);
     }
@@ -362,10 +357,8 @@ export class SavannahSystem {
   update(delta, elapsed = 0) {
     if (!this.group.visible) return;
 
-    // Animate Stranger idle
     if (this._strangerMixer) this._strangerMixer.update(delta);
 
-    // Subtle dust drift
     if (this._dust) {
       const pos = this._dust.geometry.attributes.position;
       for (let i = 0; i < pos.count; i++) {
@@ -376,7 +369,6 @@ export class SavannahSystem {
       pos.needsUpdate = true;
     }
 
-    // Check talk button proximity
     if (!this._player) {
       this._player = this.game.systems.find(s => s.__isPlayerSystem === true);
     }
