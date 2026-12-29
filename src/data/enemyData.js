@@ -20,7 +20,6 @@ export const ENEMY_DEFS = {
       { x: -32, z: 12 },
       { x: -18, z: 34 },
       { x: 22, z: 22 },
-      { x: 30, z: 12 },
     ],
     drops: [
       { id: 'loot_boar_meat', weight: 55 },
@@ -46,9 +45,11 @@ export const ENEMY_DEFS = {
     respawnSec: 40,
     scale: 0.75,
     spawns: [
-      { x: -226, z: 14 },
-      { x: -238, z: 16 },
-      { x: -222, z: -14 },
+      { x: -252, z: 15 },
+      { x: -264, z: 18 },
+      { x: -246, z: -16 },
+      { x: -258, z: -12 },
+      { x: -270, z: 14 },
     ],
     drops: [
       { id: 'loot_snake_skin', weight: 80 },
@@ -77,9 +78,11 @@ export const ENEMY_DEFS = {
       duration: 6.0,
     },
     spawns: [
-      { x: -286, z: 74 },
-      { x: -314, z: 78 },
-      { x: -290, z: 82 },
+      { x: -274, z: 66 },
+      { x: -326, z: 68 },
+      { x: -282, z: 74 },
+      { x: -318, z: 74 },
+      { x: -300, z: 70 },
     ],
     drops: [
       { id: 'loot_scorpion_venom_sac', weight: 50 },
