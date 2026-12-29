@@ -271,7 +271,7 @@ function respawnAtAltar() {
 window.__respawn = respawnAtAltar;
 
 const wireSystem = {
-  update(delta) {
+  update(delta, elapsed) {
     playerData.tickBuffs(delta);
     trainingDummy.update(delta);
     combatSystem.update(delta);
@@ -280,6 +280,7 @@ const wireSystem = {
     for (const s of desertSnakes) s.update(delta, playerSystem.position);
     for (const sc of desertScorpions) sc.update(delta, playerSystem.position);
     villageNPCs.update(delta);
+    if (savannahSystem) savannahSystem.update(delta, elapsed);
 
     if (playerData.isDead) {
       playerSystem.input.x = 0; playerSystem.input.y = 0;
