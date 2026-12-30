@@ -49,8 +49,8 @@ export const RAINFOREST_CREATURES = {
     scale: 1.15,
     yOffset: 0.4,
     hostile: true,
-    stationary: true,
-    singleDrop: true,
+stationary: false,
+singleDrop: true,
     drops: [
       { id: 'loot_panther_fang', weight: 100 },
     ],
