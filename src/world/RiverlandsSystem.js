@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import {
-  RIVER_POINTS, RIVER_WIDTHS, SHALLOW_CROSSING, RIVER_ROCK_POSITIONS,
+  RIVER_POINTS, RIVER_WIDTHS, RIVER_ROCK_POSITIONS,
 } from '../data/riverlandsLayout.js';
 
 export class RiverlandsSystem {
@@ -81,17 +81,17 @@ export class RiverlandsSystem {
 
       const bankYLeft = this.terrain.heightAt(p.x + nx * w, p.z + nz * w);
       const bankYRight = this.terrain.heightAt(p.x - nx * w, p.z - nz * w);
-      const waterY = (bankYLeft + bankYRight) * 0.5 - 0.35;
+      const waterY = (bankYLeft + bankYRight) * 0.5 - 0.25;
 
-      const steps = 4; // across river strips: left shallow -> center deep -> right shallow
+      const steps = 4;
       for (let s = 0; s <= steps; s++) {
-        const t = s / steps; // 0..1 across width
+        const t = s / steps;
         const offset = (t - 0.5) * 2 * w;
         const x = p.x + nx * offset;
         const z = p.z + nz * offset;
         positions.push(x, waterY, z);
-        uvs.push(t * (w / 5), vAccum / 6);
-        depths.push(1.0 - Math.abs(t - 0.5) * 2.0); // 1 at center, 0 at edges
+        uvs.push(t * (w / 6), vAccum / 8);
+        depths.push(1.0 - Math.abs(t - 0.5) * 2.0);
       }
     }
 
@@ -116,13 +116,13 @@ export class RiverlandsSystem {
     geo.computeBoundingSphere();
 
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x2b4d3e,
-      roughness: 0.25,
-      metalness: 0.05,
+      color: 0x203a30,
+      roughness: 0.72,
+      metalness: 0.08,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.85,
       normalMap: normalTex,
-      normalScale: new THREE.Vector2(0.55, 0.55),
+      normalScale: new THREE.Vector2(0.45, 0.45),
       depthWrite: false,
     });
 
@@ -136,19 +136,19 @@ export class RiverlandsSystem {
         .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vDepth;')
         .replace('#include <normal_fragment_maps>', `
           #include <normal_fragment_maps>
-          vec2 nUv1 = vUv * 1.4 + vec2(uTime * 0.03, uTime * 0.02);
-          vec2 nUv2 = vUv * 2.1 + vec2(-uTime * 0.025, uTime * 0.035);
+          vec2 nUv1 = vUv * 1.3 + vec2(uTime * 0.025, uTime * 0.015);
+          vec2 nUv2 = vUv * 2.0 + vec2(-uTime * 0.02, uTime * 0.03);
           vec3 n1 = texture2D(normalMap, nUv1).xyz * 2.0 - 1.0;
           vec3 n2 = texture2D(normalMap, nUv2).xyz * 2.0 - 1.0;
           vec3 nMix = normalize(vec3(n1.xy + n2.xy, 1.0));
-          normal = normalize(normal + nMix * 0.65);
+          normal = normalize(normal + nMix * 0.55);
         `)
         .replace('#include <color_fragment>', `
           #include <color_fragment>
-          vec3 shallowCol = vec3(0.24, 0.42, 0.32);
-          vec3 deepCol = vec3(0.08, 0.20, 0.18);
+          vec3 shallowCol = vec3(0.18, 0.32, 0.24);
+          vec3 deepCol = vec3(0.06, 0.14, 0.12);
           vec3 waterCol = mix(shallowCol, deepCol, clamp(vDepth, 0.0, 1.0));
-          diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, 0.75);
+          diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, 0.85);
         `);
     };
     mat.needsUpdate = true;
@@ -157,6 +157,7 @@ export class RiverlandsSystem {
     mesh.frustumCulled = true;
     mesh.receiveShadow = false;
     mesh.castShadow = false;
+    mesh.renderOrder = 1;
     this.group.add(mesh);
   }
 
