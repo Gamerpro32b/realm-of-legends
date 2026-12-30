@@ -61,6 +61,12 @@ export class Boar {
           }
         }
       });
+
+      if (this.def.yOffset) {
+        for (const c of this.model.children) c.position.y += this.def.yOffset;
+      }
+
+      this.model.visible = this._active && this.alive;
       this.game.scene.add(this.model);
 
       if (gltf.animations && gltf.animations.length > 0) {
@@ -68,7 +74,6 @@ export class Boar {
         gltf.animations.forEach((clip) => {
           const key = clip.name.toLowerCase();
           this.actions[key] = this.mixer.clipAction(clip);
-          // Also index by suffix after "|" if present (e.g. SnakeArmature|Snake_Idle -> snake_idle)
           if (key.includes('|')) {
             const suffix = key.split('|').pop();
             if (suffix) this.actions[suffix] = this.actions[key];
@@ -90,9 +95,9 @@ export class Boar {
     if (this._currentActionName === role) return;
     const map = {
       idle:   ['idle', 'snake_idle', 'idle.001'],
-      walk:   ['walk', 'snake_walk', 'walk.001'],
-      run:    ['run', 'snake_walk', 'walk'],
-      attack: ['attack', 'snake_attack', 'bite'],
+      walk:   ['walk', 'snake_walk', 'walk.001', 'move'],
+      run:    ['run', 'snake_walk', 'walk', 'move'],
+      attack: ['attack', 'snake_attack', 'bite', 'roar'],
     };
     const a = this._resolveAction(map[role] || [role]) || this.actions['idle'] || Object.values(this.actions)[0];
     if (!a) return;
@@ -123,7 +128,12 @@ export class Boar {
       const pd = this.combat && this.combat.data;
       if (pd) {
         pd.addXP(this.def.xpReward);
-        const drops = rollDrops(this.def.drops, 2);
+        let drops;
+        if (this.def.singleDrop) {
+          drops = this.def.drops && this.def.drops.length > 0 ? [this.def.drops[0].id] : [];
+        } else {
+          drops = rollDrops(this.def.drops, 2);
+        }
         for (const id of drops) pd.inventory.push(id);
         pd._emit();
         if (this.combat) this.combat._showHint(`+${this.def.xpReward} XP · ${drops.length} drop${drops.length > 1 ? 's' : ''}`, '#8adf8a');
@@ -224,7 +234,8 @@ export class Boar {
         if (this._attackTimer <= 0 && this._pendingHit) {
           this._pendingHit = false;
           if (dist <= this.def.attackRange + 0.6) {
-            const dmg = Math.round(this.def.damageMin + Math.random() * (this.def.damageMax - this.def.damageMin));
+            const base = this.def.damageMin + Math.random() * (this.def.damageMax - this.def.damageMin);
+            const dmg = Math.round(this.def.pounceDamage && Math.random() < 0.35 ? this.def.pounceDamage : base);
             if (this.combat) {
               this.combat.enemyHitPlayer(dmg);
               if (this.def.poison && this.combat.applyPoison) {

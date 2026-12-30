@@ -43,6 +43,7 @@ import { WorldConnections } from './world/WorldConnections.js';
 import { SavannahSystem } from './world/SavannahSystem.js';
 import { RainforestSystem } from './world/RainforestSystem.js';
 import { MoodSystem } from './world/MoodSystem.js';
+import { RainforestCreatures } from './world/RainforestCreatures.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -122,6 +123,7 @@ let worldConnections = null;
 let savannahSystem = null;
 let rainforestSystem = null;
 let moodSystem = null;
+let rainforestCreatures = null;
 
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle'; weatherBtn.textContent = 'Weather: Clear';
@@ -177,6 +179,7 @@ function applyZoneToSystems(zoneId) {
   if (savannahSystem) savannahSystem.setActive(inSavannah);
   if (rainforestSystem) rainforestSystem.setActive(inRainforest);
   if (moodSystem) moodSystem.setActive(inRainforest);
+  if (rainforestCreatures) rainforestCreatures.setActive(inRainforest);
 
   if (villageSystem) setGroupVisible(villageSystem, inVillage);
   if (villageNPCs) {
@@ -311,6 +314,7 @@ const wireSystem = {
     villageNPCs.update(delta);
     if (savannahSystem) savannahSystem.update(delta, elapsed);
     if (rainforestSystem) rainforestSystem.update(delta, elapsed);
+    if (rainforestCreatures) rainforestCreatures.update(delta);
 
     if (playerData.isDead) {
       playerSystem.input.x = 0; playerSystem.input.y = 0;
@@ -422,6 +426,11 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     rainforestSystem.setActive(startZone?.id === 'ancient_rainforest');
 
     moodSystem = new MoodSystem(game, terrainSystem);
+
+    rainforestCreatures = new RainforestCreatures(game, terrainSystem, collisionsSystem, combatSystem, audioManager);
+    game.addSystem(rainforestCreatures);
+    window.__rainforestCreatures = rainforestCreatures;
+    rainforestCreatures.setActive(startZone?.id === 'ancient_rainforest');
 
     applyZoneToSystems(startZone?.id || 'starting_village');
 
