@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import {
-  RIVERLANDS_CENTER as CENTER,
   RIVER_POINTS, RIVER_WIDTHS, RIVER_ROCK_POSITIONS,
 } from '../data/riverlandsLayout.js';
 
@@ -26,9 +25,11 @@ export class RiverlandsSystem {
     this._rockInstances = [];
     this._rockPositions = RIVER_ROCK_POSITIONS;
     this._loading = null;
+    this._normalTex = null;
+    this._rockGltf = null;
   }
 
-  _load() {
+  async _load() {
     if (this._loading) return this._loading;
     this._loading = (async () => {
       const [normalTex, rockGltf] = await Promise.all([
@@ -38,30 +39,22 @@ export class RiverlandsSystem {
       normalTex.wrapS = normalTex.wrapT = THREE.RepeatWrapping;
       normalTex.colorSpace = THREE.NoColorSpace;
       normalTex.needsUpdate = true;
-
       this._normalTex = normalTex;
       this._rockGltf = rockGltf;
     })();
     return this._loading;
   }
 
-  async _tryBuild() {
-    if (this._built) {
-      this.group.visible = this._wantActive;
-      return;
-    }
-    await this._load();
+  async _build() {
     if (this._built) return;
-    if (!this._wantActive) return;
-    if (Math.abs(this.terrain.centerX - CENTER.x) > 1 || Math.abs(this.terrain.centerZ - CENTER.z) > 1) return;
-
+    await this._load();
     this._buildRiver(this._normalTex);
     this._buildRocks(this._rockGltf);
     this._buildCollisions();
     this._built = true;
     this.group.visible = this._wantActive;
     this._updateRocks();
-    console.log('[RiverlandsSystem] built river + rocks at', CENTER.x, CENTER.z);
+    console.log('[RiverlandsSystem] BUILT river + rocks');
   }
 
   _buildRiver(normalTex) {
@@ -90,8 +83,7 @@ export class RiverlandsSystem {
 
       if (i > 0) vAccum += segLens[i - 1];
 
-      const yCenter = this.terrain.heightAt(p.x, p.z);
-      const waterY = yCenter + 0.05;
+      const waterY = this.terrain.heightAt(p.x, p.z) + 0.15;
 
       const steps = 4;
       for (let s = 0; s <= steps; s++) {
@@ -232,8 +224,8 @@ export class RiverlandsSystem {
   setActive(active) {
     this._wantActive = !!active;
     this.group.visible = this._wantActive && this._built;
-    if (this._wantActive) {
-      this._tryBuild();
+    if (this._wantActive && !this._built) {
+      this._build();
     }
   }
 
