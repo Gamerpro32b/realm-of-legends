@@ -20,6 +20,7 @@ export class RiverlandsSystem {
 
     this._timeUniform = { value: 0 };
     this._built = false;
+    this._building = false;
     this._wantActive = false;
     this._player = null;
     this._rockInstances = [];
@@ -46,15 +47,22 @@ export class RiverlandsSystem {
   }
 
   async _build() {
-    if (this._built) return;
-    await this._load();
-    this._buildRiver(this._normalTex);
-    this._buildRocks(this._rockGltf);
-    this._buildCollisions();
-    this._built = true;
-    this.group.visible = this._wantActive;
-    this._updateRocks();
-    console.log('[RiverlandsSystem] BUILT river + rocks');
+    if (this._built || this._building) return;
+    this._building = true;
+    try {
+      await this._load();
+      this._buildRiver(this._normalTex);
+      this._buildRocks(this._rockGltf);
+      this._buildCollisions();
+      this._built = true;
+      this.group.visible = this._wantActive;
+      this._updateRocks();
+      console.log('[RiverlandsSystem] BUILT river + rocks');
+    } catch (err) {
+      console.error('[RiverlandsSystem] build failed:', err);
+    } finally {
+      this._building = false;
+    }
   }
 
   _buildRiver(normalTex) {
@@ -68,6 +76,9 @@ export class RiverlandsSystem {
       const a = RIVER_POINTS[i], b = RIVER_POINTS[i + 1];
       segLens.push(Math.hypot(b.x - a.x, b.z - a.z));
     }
+
+    const steps = 4;
+    const cols = steps + 1;
 
     let vAccum = 0;
     for (let i = 0; i < RIVER_POINTS.length; i++) {
@@ -83,28 +94,26 @@ export class RiverlandsSystem {
 
       if (i > 0) vAccum += segLens[i - 1];
 
-      const waterY = this.terrain.heightAt(p.x, p.z) + 0.15;
-
-      const steps = 4;
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
         const offset = (t - 0.5) * 2 * w;
         const x = p.x + nx * offset;
         const z = p.z + nz * offset;
-        positions.push(x, waterY, z);
+        // follow the ground at each vertex so the edges don't get buried
+        positions.push(x, this.terrain.heightAt(x, z) + 0.15, z);
         uvs.push(t * (w / 6), vAccum / 8);
         depths.push(1.0 - Math.abs(t - 0.5) * 2.0);
       }
     }
 
-    const cols = 5;
     for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
       for (let s = 0; s < cols - 1; s++) {
         const i0 = i * cols + s;
         const i1 = i0 + 1;
         const i2 = (i + 1) * cols + s;
         const i3 = i2 + 1;
-        indices.push(i0, i2, i1, i1, i2, i3);
+        // wound so the water faces UP
+        indices.push(i0, i1, i2, i1, i3, i2);
       }
     }
 
@@ -132,14 +141,14 @@ export class RiverlandsSystem {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aDepth;\nvarying float vDepth;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDepth = aDepth;');
+        .replace('#include <common>', '#include <common>\nattribute float aDepth;\nvarying float vDepth;\nvarying vec2 vRiverUv;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDepth = aDepth;\nvRiverUv = uv;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vDepth;')
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vDepth;\nvarying vec2 vRiverUv;')
         .replace('#include <normal_fragment_maps>', `
           #include <normal_fragment_maps>
-          vec2 nUv1 = vUv * 1.3 + vec2(uTime * 0.025, uTime * 0.015);
-          vec2 nUv2 = vUv * 2.0 + vec2(-uTime * 0.02, uTime * 0.03);
+          vec2 nUv1 = vRiverUv * 1.3 + vec2(uTime * 0.025, uTime * 0.015);
+          vec2 nUv2 = vRiverUv * 2.0 + vec2(-uTime * 0.02, uTime * 0.03);
           vec3 n1 = texture2D(normalMap, nUv1).xyz * 2.0 - 1.0;
           vec3 n2 = texture2D(normalMap, nUv2).xyz * 2.0 - 1.0;
           vec3 nMix = normalize(vec3(n1.xy + n2.xy, 1.0));
@@ -147,13 +156,12 @@ export class RiverlandsSystem {
         `)
         .replace('#include <color_fragment>', `
           #include <color_fragment>
-          vec3 shallowCol = vec3(0.16, 0.30, 0.24);
-          vec3 deepCol = vec3(0.05, 0.13, 0.11);
+          vec3 shallowCol = vec3(0.12, 0.34, 0.42);
+          vec3 deepCol = vec3(0.03, 0.14, 0.24);
           vec3 waterCol = mix(shallowCol, deepCol, clamp(vDepth, 0.0, 1.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, 0.85);
         `);
     };
-    mat.needsUpdate = true;
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = true;
