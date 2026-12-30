@@ -1,245 +1,306 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import {
-  RIVER_POINTS, RIVER_WIDTHS, RIVER_ROCK_POSITIONS,
-} from '../data/riverlandsLayout.js';
 
-export class RiverlandsSystem {
-  constructor(game, terrainSystem, collisionsSystem) {
+// Swim when the water is deeper than this (metres)
+const SWIM_DEPTH = 0.9;
+// How far below the water surface the model sits while swimming.
+// Lower number = character floats higher.
+const SWIM_SINK = 0.9;
+
+export class PlayerSystem {
+  constructor(game, terrainSystem, cameraSystem, collisionsSystem, options = {}) {
+    this.__isPlayerSystem = true;
+
     this.game = game;
     this.terrain = terrainSystem;
+    this.cameraSystem = cameraSystem;
     this.collisions = collisionsSystem;
+    this.playerData = options.playerData ?? null;
 
-    this.group = new THREE.Group();
-    this.group.visible = false;
-    this.game.scene.add(this.group);
+    this.modelPath = options.modelPath ?? '/models/player.glb';
+    this.walkSpeed   = options.walkSpeed   ?? 3;
+    this.jogSpeed    = options.jogSpeed    ?? 5;
+    this.sprintSpeed = options.sprintSpeed ?? 8;
+    this.swimSpeed   = options.swimSpeed   ?? 3.0;
+    this.turnSpeed   = options.turnSpeed   ?? 10;
+    this.playerRadius = options.playerRadius ?? 0.5;
 
-    this._loader = new GLTFLoader();
-    this._loader.setMeshoptDecoder(MeshoptDecoder);
+    this.loader = new GLTFLoader();
+    this.loader.setMeshoptDecoder(MeshoptDecoder);
 
-    this._timeUniform = { value: 0 };
-    this._built = false;
-    this._building = false;
-    this._wantActive = false;
-    this._player = null;
-    this._rockInstances = [];
-    this._rockPositions = RIVER_ROCK_POSITIONS;
-    this._loading = null;
-    this._normalTex = null;
-    this._rockGltf = null;
+    this.model = null;
+    this.mixer = null;
+    this.animations = [];
+    this.actions = {};
+    this.anim = { idle: null, walk: null, jog: null, sprint: null, swim: null };
+    this.currentAction = null;
+    this.currentActionName = '';
+
+    this._oneShotName = null;
+    this._oneShotTimer = 0;
+
+    this.isInvulnerable = false;
+    this._dodgeTimer = 0;
+    this._dodgeDir = new THREE.Vector3();
+    this._dodgeSpeed = 12;
+
+    this.position = new THREE.Vector3(0, 0, 0);
+    this.rotationY = 0;
+    this.input = { x: 0, y: 0, run: false };
+
+    this.rightHand = null;
+    this.leftHand = null;
+
+    this._forward = new THREE.Vector3();
+    this._right = new THREE.Vector3();
+    this._moveDir = new THREE.Vector3();
+    this._placeholder = null;
+    this._isSwimming = false;
+    this._loadModel();
   }
 
-  async _load() {
-    if (this._loading) return this._loading;
-    this._loading = (async () => {
-      const [normalTex, rockGltf] = await Promise.all([
-        new THREE.TextureLoader().loadAsync('/assets/zones/great_riverlands/water/normal.webp'),
-        this._loader.loadAsync('/models/riverlands/river_rock.glb'),
-      ]);
-      normalTex.wrapS = normalTex.wrapT = THREE.RepeatWrapping;
-      normalTex.colorSpace = THREE.NoColorSpace;
-      normalTex.needsUpdate = true;
-      this._normalTex = normalTex;
-      this._rockGltf = rockGltf;
-    })();
-    return this._loading;
-  }
-
-  async _build() {
-    if (this._built || this._building) return;
-    this._building = true;
+  async _loadModel() {
     try {
-      await this._load();
-      this._buildRiver(this._normalTex);
-      this._buildRocks(this._rockGltf);
-      this._buildCollisions();
-      this._built = true;
-      this.group.visible = this._wantActive;
-      this._updateRocks();
-      console.log('[RiverlandsSystem] BUILT river + rocks');
+      const gltf = await this.loader.loadAsync(this.modelPath);
+      this.model = gltf.scene;
+      this.model.traverse((o) => {
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
+        if (o.isBone) {
+          const n = o.name.replace(':', '');
+          if (n === 'mixamorigRightHand') this.rightHand = o;
+          if (n === 'mixamorigLeftHand') this.leftHand = o;
+        }
+      });
+      this.game.scene.add(this.model);
+      console.log('[PlayerSystem] Model loaded:', this.modelPath, '| bones:', !!this.rightHand, !!this.leftHand, '| anims:', gltf.animations.length);
+
+      if (gltf.animations && gltf.animations.length > 0) {
+        this.mixer = new THREE.AnimationMixer(this.model);
+        this.animations = gltf.animations;
+        this.animations.forEach((clip) => { this.actions[clip.name] = this.mixer.clipAction(clip); });
+        this.anim.idle   = this._findAnimation('idle')   || this.animations[0].name;
+        this.anim.walk   = this._findAnimation('walk')   || this._findAnimation('walking');
+        this.anim.jog    = this._findAnimation('jog')    || this._findAnimation('run');
+        this.anim.sprint = this._findAnimation('sprint') || this._findAnimation('run');
+        this.anim.swim   = this._findAnimation('swim')   || this._findAnimation('swimming');
+        this._playAnimation(this.anim.idle);
+      }
     } catch (err) {
-      console.error('[RiverlandsSystem] build failed:', err);
-    } finally {
-      this._building = false;
+      console.error('[PlayerSystem] Failed to load model:', this.modelPath, err);
+      this._createPlaceholder();
     }
   }
 
-  _buildRiver(normalTex) {
-    const positions = [];
-    const uvs = [];
-    const depths = [];
-    const indices = [];
-
-    const segLens = [];
-    for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
-      const a = RIVER_POINTS[i], b = RIVER_POINTS[i + 1];
-      segLens.push(Math.hypot(b.x - a.x, b.z - a.z));
-    }
-
-    const steps = 6;
-    const cols = steps + 1;
-
-    let vAccum = 0;
-    for (let i = 0; i < RIVER_POINTS.length; i++) {
-      const p = RIVER_POINTS[i];
-      const prev = RIVER_POINTS[Math.max(0, i - 1)];
-      const next = RIVER_POINTS[Math.min(RIVER_POINTS.length - 1, i + 1)];
-      const tx = next.x - prev.x;
-      const tz = next.z - prev.z;
-      const len = Math.hypot(tx, tz) || 1;
-      const nx = -tz / len;
-      const nz =  tx / len;
-      const w = RIVER_WIDTHS[i] ?? 10;
-
-      if (i > 0) vAccum += segLens[i - 1];
-
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps;
-        const offset = (t - 0.5) * 2 * w;
-        const x = p.x + nx * offset;
-        const z = p.z + nz * offset;
-        positions.push(x, this.terrain.waterLevelAt(x, z), z);
-        uvs.push(t * (w / 6), vAccum / 8);
-        depths.push(1.0 - Math.abs(t - 0.5) * 2.0);
-      }
-    }
-
-    for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
-      for (let s = 0; s < cols - 1; s++) {
-        const i0 = i * cols + s;
-        const i1 = i0 + 1;
-        const i2 = (i + 1) * cols + s;
-        const i3 = i2 + 1;
-        // wound so the water faces UP
-        indices.push(i0, i1, i2, i1, i3, i2);
-      }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setAttribute('aDepth', new THREE.Float32BufferAttribute(depths, 1));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    geo.computeBoundingBox();
-    geo.computeBoundingSphere();
-
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x1d3a32,
-      roughness: 0.65,
-      metalness: 0.05,
-      transparent: true,
-      opacity: 0.9,
-      normalMap: normalTex,
-      normalScale: new THREE.Vector2(0.5, 0.5),
-      depthWrite: false,
-    });
-
-    const timeUniform = this._timeUniform;
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = timeUniform;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aDepth;\nvarying float vDepth;\nvarying vec2 vRiverUv;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDepth = aDepth;\nvRiverUv = uv;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vDepth;\nvarying vec2 vRiverUv;')
-        .replace('#include <normal_fragment_maps>', `
-          #include <normal_fragment_maps>
-          vec2 nUv1 = vRiverUv * 1.3 + vec2(uTime * 0.025, uTime * 0.015);
-          vec2 nUv2 = vRiverUv * 2.0 + vec2(-uTime * 0.02, uTime * 0.03);
-          vec3 n1 = texture2D(normalMap, nUv1).xyz * 2.0 - 1.0;
-          vec3 n2 = texture2D(normalMap, nUv2).xyz * 2.0 - 1.0;
-          vec3 nMix = normalize(vec3(n1.xy + n2.xy, 1.0));
-          normal = normalize(normal + nMix * 0.55);
-        `)
-        .replace('#include <color_fragment>', `
-          #include <color_fragment>
-          vec3 shallowCol = vec3(0.12, 0.34, 0.42);
-          vec3 deepCol = vec3(0.03, 0.14, 0.24);
-          vec3 waterCol = mix(shallowCol, deepCol, clamp(vDepth, 0.0, 1.0));
-          diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, 0.85);
-        `);
-    };
-    mat.needsUpdate = true;
-
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.frustumCulled = true;
-    mesh.receiveShadow = false;
-    mesh.castShadow = false;
-    mesh.renderOrder = 1;
-    this.group.add(mesh);
+  _findAnimation(keyword) {
+    const lower = keyword.toLowerCase();
+    const found = this.animations.find((a) => a.name.toLowerCase().includes(lower));
+    return found ? found.name : null;
   }
 
-  _buildRocks(rockGltf) {
-    const meshes = [];
-    rockGltf.scene.updateMatrixWorld(true);
-    rockGltf.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
-    if (meshes.length === 0) return;
+  _createPlaceholder() {
+    const geo = new THREE.CapsuleGeometry(0.5, 1.5, 8, 16);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b });
+    this._placeholder = new THREE.Mesh(geo, mat);
+    this._placeholder.castShadow = true;
+    this.game.scene.add(this._placeholder);
+  }
 
-    for (const mesh of meshes) {
-      const geo = mesh.geometry.clone();
-      geo.applyMatrix4(mesh.matrixWorld);
-      geo.computeBoundingBox();
-      geo.computeBoundingSphere();
+  _playAnimation(name) {
+    if (!name || !this.actions[name] || this.currentActionName === name) return;
+    if (this.currentAction) this.currentAction.fadeOut(0.15);
+    this.actions[name].reset().fadeIn(0.15).play();
+    this.currentAction = this.actions[name];
+    this.currentActionName = name;
+  }
 
-      const inst = new THREE.InstancedMesh(geo, mesh.material, this._rockPositions.length);
-      inst.castShadow = false;
-      inst.receiveShadow = true;
-      inst.frustumCulled = false;
-      inst.count = 0;
-      this.group.add(inst);
-      this._rockInstances.push(inst);
+  playOneShot(name, durationSec = 0.6) {
+    if (!name || !this.actions[name]) {
+      const found = this._findAnimation(name);
+      if (!found) return false;
+      name = found;
+    }
+    if (this.currentAction) this.currentAction.fadeOut(0.1);
+    const action = this.actions[name];
+    action.reset();
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.fadeIn(0.08).play();
+    this.currentAction = action;
+    this.currentActionName = name;
+    this._oneShotName = name;
+    this._oneShotTimer = durationSec;
+    return true;
+  }
+
+  playDeath() {
+    const name = this._findAnimation('Death') || this._findAnimation('Die');
+    if (name) {
+      this.playOneShot(name, 3.0);
+    } else {
+      if (this.model) this.model.rotation.z = Math.PI / 2;
     }
   }
 
-  _buildCollisions() {
-    if (!this.collisions) return;
-    for (const p of this._rockPositions) {
-      const s = p.scale ?? 1;
-      this.collisions.addObstacle(p.x, p.z, 0.6 * s, 'river_rock');
-    }
+  resetAfterDeath() {
+    if (this.model) this.model.rotation.z = 0;
+    this._oneShotTimer = 0.01;
+    if (this.anim.idle) this._playAnimation(this.anim.idle);
   }
 
-  _updateRocks() {
-    if (this._rockInstances.length === 0) return;
-    if (!this._player) {
-      this._player = this.game.systems.find(s => s.__isPlayerSystem === true);
-    }
-    const px = this._player ? this._player.position.x : 0;
-    const pz = this._player ? this._player.position.z : 300;
-    const r2 = 55 * 55;
+  startDodge() {
+    if (this._isSwimming) return false;
+    const pd = this.playerData;
+    if (pd && !pd.startDodge()) return false;
 
-    let n = 0;
-    const dummy = new THREE.Object3D();
-    for (const p of this._rockPositions) {
-      const dx = p.x - px, dz = p.z - pz;
-      if (dx * dx + dz * dz > r2) continue;
-      const s = p.scale ?? 1;
-      dummy.position.set(p.x, this.terrain.heightAt(p.x, p.z), p.z);
-      dummy.rotation.set(0, p.rotationY ?? 0, 0);
-      dummy.scale.setScalar(s);
-      dummy.updateMatrix();
-      for (const inst of this._rockInstances) inst.setMatrixAt(n, dummy.matrix);
-      n++;
+    const x = this.input.x, y = this.input.y;
+    const mag = Math.hypot(x, y);
+    if (mag > 0.1) {
+      const nx = x / Math.max(mag, 1), ny = y / Math.max(mag, 1);
+      const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
+      this._forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+      this._right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+      this._dodgeDir.set(0, 0, 0);
+      this._dodgeDir.addScaledVector(this._forward, ny);
+      this._dodgeDir.addScaledVector(this._right, nx);
+      if (this._dodgeDir.lengthSq() > 0.0001) this._dodgeDir.normalize();
+      else this._dodgeDir.set(Math.sin(this.rotationY), 0, Math.cos(this.rotationY));
+    } else {
+      this._dodgeDir.set(Math.sin(this.rotationY), 0, Math.cos(this.rotationY));
     }
-    for (const inst of this._rockInstances) {
-      inst.count = n;
-      inst.instanceMatrix.needsUpdate = true;
-    }
+    this.rotationY = Math.atan2(this._dodgeDir.x, this._dodgeDir.z);
+    this._dodgeTimer = 0.4;
+    this.isInvulnerable = true;
+    this.playOneShot('Roll', 0.45);
+    return true;
   }
 
-  setActive(active) {
-    this._wantActive = !!active;
-    this.group.visible = this._wantActive && this._built;
-    if (this._wantActive && !this._built) {
-      this._build();
-    }
+  aimAt(targetPos) {
+    const dx = targetPos.x - this.position.x;
+    const dz = targetPos.z - this.position.z;
+    const targetAngle = Math.atan2(dx, dz);
+    let diff = targetAngle - this.rotationY;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    if (Math.abs(diff) < Math.PI * 0.67) this.rotationY += diff * 0.85;
+  }
+
+  _chooseLocomotionAnimation(ratio) {
+    const a = this.anim;
+    if (this._isSwimming && a.swim) return a.swim;
+    if (ratio < 0.1) return a.idle;
+    if (ratio < 0.45) return a.walk || a.jog || a.idle;
+    if (ratio < 0.8) return a.jog || a.walk || a.idle;
+    return a.sprint || a.jog || a.walk || a.idle;
+  }
+
+  _checkSwimming(x, z, groundY) {
+    if (!this.terrain || this.terrain.currentZoneId !== 'great_riverlands') return false;
+    return this.terrain.waterLevelAt(x, z) - groundY > SWIM_DEPTH;
   }
 
   update(delta) {
-    if (!this.group.visible) return;
-    this._timeUniform.value += delta;
-    this._updateRocks();
+    if (this.playerData && this.playerData.isDead) {
+      if (this.mixer) this.mixer.update(delta);
+      return;
+    }
+
+    const x = this.input.x, y = this.input.y;
+    const mag = Math.hypot(x, y);
+    const isMoving = mag > 0.1;
+
+    let newX = this.position.x, newZ = this.position.z;
+    let moveMode = isMoving ? 'walking' : 'standing';
+    let isSprinting = false;
+
+    if (this._oneShotTimer > 0) {
+      this._oneShotTimer -= delta;
+      if (this._oneShotTimer <= 0) this._oneShotName = null;
+    }
+
+    if (this._dodgeTimer > 0) {
+      this._dodgeTimer -= delta;
+      const step = this._dodgeSpeed * delta;
+      newX += this._dodgeDir.x * step;
+      newZ += this._dodgeDir.z * step;
+      if (this._dodgeTimer <= 0) {
+        this.isInvulnerable = false;
+        if (this.playerData) this.playerData.endDodge();
+      }
+    } else if (isMoving) {
+      const nx = x / Math.max(mag, 1), ny = y / Math.max(mag, 1);
+      const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
+      this._forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+      this._right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+      this._moveDir.set(0, 0, 0);
+      this._moveDir.addScaledVector(this._forward, ny);
+      this._moveDir.addScaledVector(this._right, nx);
+      if (this._moveDir.lengthSq() > 0.0001) {
+        this._moveDir.normalize();
+        const targetAngle = Math.atan2(this._moveDir.x, this._moveDir.z);
+        let diff = targetAngle - this.rotationY;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.rotationY += diff * Math.min(1, this.turnSpeed * delta);
+
+        const pd = this.playerData;
+        let speed;
+        if (this._isSwimming) {
+          speed = this.swimSpeed;
+          moveMode = 'walking';
+        } else if (mag < 0.5) {
+          speed = this.walkSpeed;
+          moveMode = 'walking';
+        } else if (this.input.run && (!pd || pd.canSprint())) {
+          speed = this.sprintSpeed;
+          moveMode = 'sprinting';
+          isSprinting = true;
+        } else {
+          speed = this.jogSpeed;
+          moveMode = 'walking';
+        }
+        speed *= Math.min(1, mag);
+        newX += this._moveDir.x * speed * delta;
+        newZ += this._moveDir.z * speed * delta;
+      }
+    }
+
+    if (this.collisions) {
+      const resolved = this.collisions.resolve(
+        this.position.x, this.position.z, newX, newZ, this.playerRadius
+      );
+      newX = resolved.x; newZ = resolved.z;
+    }
+
+    this.position.x = newX;
+    this.position.z = newZ;
+    const groundY = this.terrain.heightAt(newX, newZ);
+    this._isSwimming = this._checkSwimming(newX, newZ, groundY);
+    this.position.y = this._isSwimming
+      ? Math.max(groundY, this.terrain.waterLevelAt(newX, newZ) - SWIM_SINK)
+      : groundY;
+
+    if (this.playerData) {
+      this.playerData.tickStamina(delta, this._isSwimming ? 'standing' : (isSprinting ? 'sprinting' : moveMode));
+      this.playerData.tickDodge(delta);
+      this.playerData.hungerDecayMultiplier = isMoving ? 1.3 : 1.0;
+      this.playerData.tickHunger(delta);
+    }
+
+    if (this.mixer) {
+      if (this._oneShotTimer <= 0) {
+        const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
+        this._playAnimation(this._chooseLocomotionAnimation(ratio));
+      }
+    }
+
+    if (this.model) {
+      this.model.position.copy(this.position);
+      this.model.rotation.y = this.rotationY;
+    } else if (this._placeholder) {
+      this._placeholder.position.set(this.position.x, this.position.y + 1.25, this.position.z);
+    }
+
+    if (this.mixer) this.mixer.update(delta);
   }
 }
