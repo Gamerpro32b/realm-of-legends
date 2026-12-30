@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import {
+  RIVERLANDS_CENTER as CENTER,
   RIVER_POINTS, RIVER_WIDTHS, RIVER_ROCK_POSITIONS,
 } from '../data/riverlandsLayout.js';
 
@@ -24,12 +25,12 @@ export class RiverlandsSystem {
     this._player = null;
     this._rockInstances = [];
     this._rockPositions = RIVER_ROCK_POSITIONS;
-
-    this._load();
+    this._loading = null;
   }
 
-  async _load() {
-    try {
+  _load() {
+    if (this._loading) return this._loading;
+    this._loading = (async () => {
       const [normalTex, rockGltf] = await Promise.all([
         new THREE.TextureLoader().loadAsync('/assets/zones/great_riverlands/water/normal.webp'),
         this._loader.loadAsync('/models/riverlands/river_rock.glb'),
@@ -38,16 +39,29 @@ export class RiverlandsSystem {
       normalTex.colorSpace = THREE.NoColorSpace;
       normalTex.needsUpdate = true;
 
-      this._buildRiver(normalTex);
-      this._buildRocks(rockGltf);
-      this._buildCollisions();
+      this._normalTex = normalTex;
+      this._rockGltf = rockGltf;
+    })();
+    return this._loading;
+  }
 
-      this._built = true;
+  async _tryBuild() {
+    if (this._built) {
       this.group.visible = this._wantActive;
-      console.log('[RiverlandsSystem] built river + rocks');
-    } catch (err) {
-      console.warn('[RiverlandsSystem] load failed', err);
+      return;
     }
+    await this._load();
+    if (this._built) return;
+    if (!this._wantActive) return;
+    if (Math.abs(this.terrain.centerX - CENTER.x) > 1 || Math.abs(this.terrain.centerZ - CENTER.z) > 1) return;
+
+    this._buildRiver(this._normalTex);
+    this._buildRocks(this._rockGltf);
+    this._buildCollisions();
+    this._built = true;
+    this.group.visible = this._wantActive;
+    this._updateRocks();
+    console.log('[RiverlandsSystem] built river + rocks at', CENTER.x, CENTER.z);
   }
 
   _buildRiver(normalTex) {
@@ -56,13 +70,10 @@ export class RiverlandsSystem {
     const depths = [];
     const indices = [];
 
-    let totalLen = 0;
     const segLens = [];
     for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
       const a = RIVER_POINTS[i], b = RIVER_POINTS[i + 1];
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      segLens.push(len);
-      totalLen += len;
+      segLens.push(Math.hypot(b.x - a.x, b.z - a.z));
     }
 
     let vAccum = 0;
@@ -79,9 +90,8 @@ export class RiverlandsSystem {
 
       if (i > 0) vAccum += segLens[i - 1];
 
-      const bankYLeft = this.terrain.heightAt(p.x + nx * w, p.z + nz * w);
-      const bankYRight = this.terrain.heightAt(p.x - nx * w, p.z - nz * w);
-      const waterY = (bankYLeft + bankYRight) * 0.5 - 0.25;
+      const yCenter = this.terrain.heightAt(p.x, p.z);
+      const waterY = yCenter + 0.05;
 
       const steps = 4;
       for (let s = 0; s <= steps; s++) {
@@ -116,13 +126,13 @@ export class RiverlandsSystem {
     geo.computeBoundingSphere();
 
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x203a30,
-      roughness: 0.72,
-      metalness: 0.08,
+      color: 0x1d3a32,
+      roughness: 0.65,
+      metalness: 0.05,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
       normalMap: normalTex,
-      normalScale: new THREE.Vector2(0.45, 0.45),
+      normalScale: new THREE.Vector2(0.5, 0.5),
       depthWrite: false,
     });
 
@@ -145,8 +155,8 @@ export class RiverlandsSystem {
         `)
         .replace('#include <color_fragment>', `
           #include <color_fragment>
-          vec3 shallowCol = vec3(0.18, 0.32, 0.24);
-          vec3 deepCol = vec3(0.06, 0.14, 0.12);
+          vec3 shallowCol = vec3(0.16, 0.30, 0.24);
+          vec3 deepCol = vec3(0.05, 0.13, 0.11);
           vec3 waterCol = mix(shallowCol, deepCol, clamp(vDepth, 0.0, 1.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, 0.85);
         `);
@@ -222,7 +232,9 @@ export class RiverlandsSystem {
   setActive(active) {
     this._wantActive = !!active;
     this.group.visible = this._wantActive && this._built;
-    if (this._wantActive) this._updateRocks();
+    if (this._wantActive) {
+      this._tryBuild();
+    }
   }
 
   update(delta) {
