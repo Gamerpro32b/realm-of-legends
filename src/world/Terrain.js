@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ZONES } from '../config/zonesConfig.js';
-import { RIVER_POINTS, RIVER_WIDTHS } from '../data/riverlandsLayout.js';
+import { RIVER_POINTS, RIVER_WIDTHS, SHALLOW_CROSSING } from '../data/riverlandsLayout.js';
 
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -255,6 +255,8 @@ export class TerrainSystem {
     if (zoneId === this.currentZoneId) return;
     this._loadTextures(zoneId);
     this._uniforms.uMask.value = this._bakeMaskTexture();
+    // Redraw the ground now that the zone has changed, so it matches heightAt()
+    this.rebuildAt(this.centerX, this.centerZ);
   }
 
   addPad(x, z, radius, y, fade = 6) {
@@ -290,7 +292,12 @@ export class TerrainSystem {
     }
     if (minD <= minW) {
       // riverbed depression
-      const depth = 1.2 * (1 - minD / minW);
+      let depth = 1.8 * (1 - minD / minW);
+      // keep the crossing shallow enough to walk through
+      const c = SHALLOW_CROSSING;
+      const half = c.width / 2;
+      const t = Math.max(0, Math.min(1, (Math.hypot(x - c.x, z - c.z) - half) / 4));
+      depth = Math.min(depth, 0.6 + 1.2 * t);
       return -depth;
     }
     if (minD <= minW + 6) {
@@ -301,7 +308,7 @@ export class TerrainSystem {
     return 0.3;
   }
 
-  _noiseHeight(x, z) {
+  _noiseHeight(x, z, carve = true) {
     const s1 = Math.sin(x * 0.03) * Math.cos(z * 0.03) * 4.0;
     const s2 = Math.sin(x * 0.07 + 1.3) * Math.cos(z * 0.05 + 2.1) * 2.0;
     const s3 = Math.sin(x * 0.15 + 0.7) * Math.cos(z * 0.12 + 0.3) * 0.8;
@@ -312,7 +319,7 @@ export class TerrainSystem {
 
     const blend = this._villageBlend(x, z);
     let h = flat * (1 - blend) + hills * blend;
-    h += this._riverCarve(x, z);
+    if (carve) h += this._riverCarve(x, z);
 
     for (const p of this.pads) {
       const d = Math.hypot(x - p.x, z - p.z);
@@ -326,6 +333,11 @@ export class TerrainSystem {
 
   heightAt(worldX, worldZ) {
     return this._noiseHeight(worldX, worldZ);
+  }
+
+  /** Water surface: a little below the ground as it would be with no riverbed */
+  waterLevelAt(worldX, worldZ) {
+    return this._noiseHeight(worldX, worldZ, false) - 0.2;
   }
 
   setZoneTerrain(zoneConfig) {

@@ -99,7 +99,7 @@ export class RiverlandsSystem {
         const offset = (t - 0.5) * 2 * w;
         const x = p.x + nx * offset;
         const z = p.z + nz * offset;
-        positions.push(x, this.terrain.heightAt(x, z) + 0.15, z);
+        positions.push(x, this.terrain.waterLevelAt(x, z), z);
         uvs.push(t * (w / 6), vAccum / 8);
         depths.push(1.0 - Math.abs(t - 0.5) * 2.0);
       }
@@ -111,6 +111,7 @@ export class RiverlandsSystem {
         const i1 = i0 + 1;
         const i2 = (i + 1) * cols + s;
         const i3 = i2 + 1;
+        // wound so the water faces UP
         indices.push(i0, i1, i2, i1, i3, i2);
       }
     }
