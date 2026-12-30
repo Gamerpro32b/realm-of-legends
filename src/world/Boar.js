@@ -186,7 +186,7 @@ export class Boar {
       case 'idle': {
         this._wanderTimer -= delta;
         if (dist < this.def.detectRange) { this.state = 'alert'; this._alertTimer = 0.35; break; }
-        if (this._wanderTimer <= 0) {
+        if (!this.def.stationary && this._wanderTimer <= 0) {
           this.state = 'wander';
           this._wanderTarget = new THREE.Vector3(this.homeX + (Math.random() - 0.5) * 8, 0, this.homeZ + (Math.random() - 0.5) * 8);
           this._wanderTimer = 3 + Math.random() * 3;

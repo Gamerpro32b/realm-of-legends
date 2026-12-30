@@ -36,13 +36,11 @@ export class RainforestCreatures {
 
   async _load() {
     try {
-      const [duikerGltf, pantherGltf, walkingTreeGltf] = await Promise.all([
+      const [duikerGltf] = await Promise.all([
         this._loader.loadAsync(RAINFOREST_CREATURES.duiker.model),
-        this._loader.loadAsync(RAINFOREST_CREATURES.panther.model),
-        this._loader.loadAsync(RAINFOREST_CREATURES.walking_tree.model),
       ]);
 
-      // Forest Duikers (non-hostile, flee, huntable)
+      // Forest Duikers (harmless, flee, huntable)
       for (const s of RAINFOREST_CREATURES.duiker.spawns) {
         const d = new Duiker(this.game, this.terrain, this.combat, duikerGltf, RAINFOREST_CREATURES.duiker, s.x, s.z);
         d.audio = this.audio;
@@ -50,7 +48,7 @@ export class RainforestCreatures {
         if (this.combat && this.combat.enemies) this.combat.enemies.push(d);
       }
 
-      // Black Panthers (hostile, uses Boar AI)
+      // Black Panthers (stationary near south exit road)
       for (const s of RAINFOREST_CREATURES.panther.spawns) {
         const p = new Boar(this.game, this.terrain, this.combat, RAINFOREST_CREATURES.panther, s.x, s.z);
         p.audio = this.audio;
@@ -59,9 +57,9 @@ export class RainforestCreatures {
         if (this.combat && this.combat.enemies) this.combat.enemies.push(p);
       }
 
-      // Walking Tree (dormant until hit or quest trigger)
+      // Walking Trees (stationary gate at west entrance, dormant until attacked)
       for (const s of RAINFOREST_CREATURES.walking_tree.spawns) {
-        const wt = new WalkingTree(this.game, this.terrain, this.combat, walkingTreeGltf, RAINFOREST_CREATURES.walking_tree, s.x, s.z);
+        const wt = new Boar(this.game, this.terrain, this.combat, RAINFOREST_CREATURES.walking_tree, s.x, s.z);
         wt.audio = this.audio;
         wt.combat = this.combat;
         this.walkingTrees.push(wt);
@@ -94,7 +92,6 @@ export class RainforestCreatures {
 
     for (const d of this.duikers) d.update(delta, pp);
 
-    // Only update panthers within ~40 m to protect FPS
     for (const p of this.panthers) {
       const dx = p.position.x - pp.x, dz = p.position.z - pp.z;
       const d2 = dx * dx + dz * dz;
@@ -105,11 +102,7 @@ export class RainforestCreatures {
       p.update(delta, pp);
     }
 
-    for (const wt of this.walkingTrees) {
-      const awake = !!RAINFOREST_ENCOUNTER.walkingTreeAwake;
-      wt.setAwake(awake);
-      wt.update(delta, pp);
-    }
+    for (const wt of this.walkingTrees) wt.update(delta, pp);
   }
 }
 
@@ -314,39 +307,5 @@ class Duiker {
       this.model.rotation.z = 0;
       this.model.position.copy(this.position);
     }
-  }
-}
-
-/** Walking Tree — dormant until RAINFOREST_ENCOUNTER.walkingTreeAwake or first hit */
-class WalkingTree extends Boar {
-  constructor(game, terrainSystem, combatSystem, gltf, def, x, z) {
-    super(game, terrainSystem, combatSystem, def, x, z);
-    this._awake = false;
-  }
-
-  takeDamage(amount) {
-    RAINFOREST_ENCOUNTER.walkingTreeAwake = true;
-    this.setAwake(true);
-    super.takeDamage(amount);
-  }
-
-  setAwake(awake) {
-    if (this._awake === awake) return;
-    this._awake = !!awake;
-    if (!this._awake) {
-      this.state = 'idle';
-      if (this.model) {
-        this.model.visible = this._active;
-        this.model.rotation.set(0, this.rotationY, 0);
-      }
-    }
-  }
-
-  update(delta, playerPos) {
-    if (!this._awake) {
-      if (this.model) this.model.visible = this._active;
-      return;
-    }
-    super.update(delta, playerPos);
   }
 }
