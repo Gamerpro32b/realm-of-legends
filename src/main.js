@@ -44,6 +44,7 @@ import { SavannahSystem } from './world/SavannahSystem.js';
 import { RainforestSystem } from './world/RainforestSystem.js';
 import { MoodSystem } from './world/MoodSystem.js';
 import { RainforestCreatures } from './world/RainforestCreatures.js';
+import { RiverlandsSystem } from './world/RiverlandsSystem.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -124,6 +125,7 @@ let savannahSystem = null;
 let rainforestSystem = null;
 let moodSystem = null;
 let rainforestCreatures = null;
+let riverlandsSystem = null;
 
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle'; weatherBtn.textContent = 'Weather: Clear';
@@ -174,12 +176,14 @@ function applyZoneToSystems(zoneId) {
   const inVillage = zoneId === 'starting_village';
   const inSavannah = zoneId === 'golden_savannah';
   const inRainforest = zoneId === 'ancient_rainforest';
+  const inRiverlands = zoneId === 'great_riverlands';
 
   if (worldConnections) worldConnections.updateZone(zoneId);
   if (savannahSystem) savannahSystem.setActive(inSavannah);
   if (rainforestSystem) rainforestSystem.setActive(inRainforest);
   if (moodSystem) moodSystem.setActive(inRainforest);
   if (rainforestCreatures) rainforestCreatures.setActive(inRainforest);
+  if (riverlandsSystem) riverlandsSystem.setActive(inRiverlands);
 
   if (villageSystem) setGroupVisible(villageSystem, inVillage);
   if (villageNPCs) {
@@ -315,6 +319,7 @@ const wireSystem = {
     if (savannahSystem) savannahSystem.update(delta, elapsed);
     if (rainforestSystem) rainforestSystem.update(delta, elapsed);
     if (rainforestCreatures) rainforestCreatures.update(delta);
+    if (riverlandsSystem) riverlandsSystem.update(delta, elapsed);
 
     if (playerData.isDead) {
       playerSystem.input.x = 0; playerSystem.input.y = 0;
@@ -431,6 +436,11 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     game.addSystem(rainforestCreatures);
     window.__rainforestCreatures = rainforestCreatures;
     rainforestCreatures.setActive(startZone?.id === 'ancient_rainforest');
+
+    riverlandsSystem = new RiverlandsSystem(game, terrainSystem, collisionsSystem);
+    game.addSystem(riverlandsSystem);
+    window.__riverlands = riverlandsSystem;
+    riverlandsSystem.setActive(startZone?.id === 'great_riverlands');
 
     applyZoneToSystems(startZone?.id || 'starting_village');
 

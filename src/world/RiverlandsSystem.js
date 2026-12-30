@@ -1,0 +1,232 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import {
+  RIVER_POINTS, RIVER_WIDTHS, SHALLOW_CROSSING, RIVER_ROCK_POSITIONS,
+} from '../data/riverlandsLayout.js';
+
+export class RiverlandsSystem {
+  constructor(game, terrainSystem, collisionsSystem) {
+    this.game = game;
+    this.terrain = terrainSystem;
+    this.collisions = collisionsSystem;
+
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    this.game.scene.add(this.group);
+
+    this._loader = new GLTFLoader();
+    this._loader.setMeshoptDecoder(MeshoptDecoder);
+
+    this._timeUniform = { value: 0 };
+    this._built = false;
+    this._wantActive = false;
+    this._player = null;
+    this._rockInstances = [];
+    this._rockPositions = RIVER_ROCK_POSITIONS;
+
+    this._load();
+  }
+
+  async _load() {
+    try {
+      const [normalTex, rockGltf] = await Promise.all([
+        new THREE.TextureLoader().loadAsync('/assets/zones/great_riverlands/water/normal.webp'),
+        this._loader.loadAsync('/models/riverlands/river_rock.glb'),
+      ]);
+      normalTex.wrapS = normalTex.wrapT = THREE.RepeatWrapping;
+      normalTex.colorSpace = THREE.NoColorSpace;
+      normalTex.needsUpdate = true;
+
+      this._buildRiver(normalTex);
+      this._buildRocks(rockGltf);
+      this._buildCollisions();
+
+      this._built = true;
+      this.group.visible = this._wantActive;
+      console.log('[RiverlandsSystem] built river + rocks');
+    } catch (err) {
+      console.warn('[RiverlandsSystem] load failed', err);
+    }
+  }
+
+  _buildRiver(normalTex) {
+    const positions = [];
+    const uvs = [];
+    const depths = [];
+    const indices = [];
+
+    let totalLen = 0;
+    const segLens = [];
+    for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
+      const a = RIVER_POINTS[i], b = RIVER_POINTS[i + 1];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      segLens.push(len);
+      totalLen += len;
+    }
+
+    let vAccum = 0;
+    for (let i = 0; i < RIVER_POINTS.length; i++) {
+      const p = RIVER_POINTS[i];
+      const prev = RIVER_POINTS[Math.max(0, i - 1)];
+      const next = RIVER_POINTS[Math.min(RIVER_POINTS.length - 1, i + 1)];
+      const tx = next.x - prev.x;
+      const tz = next.z - prev.z;
+      const len = Math.hypot(tx, tz) || 1;
+      const nx = -tz / len;
+      const nz =  tx / len;
+      const w = RIVER_WIDTHS[i] ?? 10;
+
+      if (i > 0) vAccum += segLens[i - 1];
+
+      const bankYLeft = this.terrain.heightAt(p.x + nx * w, p.z + nz * w);
+      const bankYRight = this.terrain.heightAt(p.x - nx * w, p.z - nz * w);
+      const waterY = (bankYLeft + bankYRight) * 0.5 - 0.35;
+
+      const steps = 4; // across river strips: left shallow -> center deep -> right shallow
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps; // 0..1 across width
+        const offset = (t - 0.5) * 2 * w;
+        const x = p.x + nx * offset;
+        const z = p.z + nz * offset;
+        positions.push(x, waterY, z);
+        uvs.push(t * (w / 5), vAccum / 6);
+        depths.push(1.0 - Math.abs(t - 0.5) * 2.0); // 1 at center, 0 at edges
+      }
+    }
+
+    const cols = 5;
+    for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
+      for (let s = 0; s < cols - 1; s++) {
+        const i0 = i * cols + s;
+        const i1 = i0 + 1;
+        const i2 = (i + 1) * cols + s;
+        const i3 = i2 + 1;
+        indices.push(i0, i2, i1, i1, i2, i3);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute('aDepth', new THREE.Float32BufferAttribute(depths, 1));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x2b4d3e,
+      roughness: 0.25,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.88,
+      normalMap: normalTex,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      depthWrite: false,
+    });
+
+    const timeUniform = this._timeUniform;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = timeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aDepth;\nvarying float vDepth;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDepth = aDepth;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vDepth;')
+        .replace('#include <normal_fragment_maps>', `
+          #include <normal_fragment_maps>
+          vec2 nUv1 = vUv * 1.4 + vec2(uTime * 0.03, uTime * 0.02);
+          vec2 nUv2 = vUv * 2.1 + vec2(-uTime * 0.025, uTime * 0.035);
+          vec3 n1 = texture2D(normalMap, nUv1).xyz * 2.0 - 1.0;
+          vec3 n2 = texture2D(normalMap, nUv2).xyz * 2.0 - 1.0;
+          vec3 nMix = normalize(vec3(n1.xy + n2.xy, 1.0));
+          normal = normalize(normal + nMix * 0.65);
+        `)
+        .replace('#include <color_fragment>', `
+          #include <color_fragment>
+          vec3 shallowCol = vec3(0.24, 0.42, 0.32);
+          vec3 deepCol = vec3(0.08, 0.20, 0.18);
+          vec3 waterCol = mix(shallowCol, deepCol, clamp(vDepth, 0.0, 1.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, 0.75);
+        `);
+    };
+    mat.needsUpdate = true;
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = true;
+    mesh.receiveShadow = false;
+    mesh.castShadow = false;
+    this.group.add(mesh);
+  }
+
+  _buildRocks(rockGltf) {
+    const meshes = [];
+    rockGltf.scene.updateMatrixWorld(true);
+    rockGltf.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
+    if (meshes.length === 0) return;
+
+    for (const mesh of meshes) {
+      const geo = mesh.geometry.clone();
+      geo.applyMatrix4(mesh.matrixWorld);
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      const inst = new THREE.InstancedMesh(geo, mesh.material, this._rockPositions.length);
+      inst.castShadow = false;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      inst.count = 0;
+      this.group.add(inst);
+      this._rockInstances.push(inst);
+    }
+  }
+
+  _buildCollisions() {
+    if (!this.collisions) return;
+    for (const p of this._rockPositions) {
+      const s = p.scale ?? 1;
+      this.collisions.addObstacle(p.x, p.z, 0.6 * s, 'river_rock');
+    }
+  }
+
+  _updateRocks() {
+    if (this._rockInstances.length === 0) return;
+    if (!this._player) {
+      this._player = this.game.systems.find(s => s.__isPlayerSystem === true);
+    }
+    const px = this._player ? this._player.position.x : 0;
+    const pz = this._player ? this._player.position.z : 300;
+    const r2 = 55 * 55;
+
+    let n = 0;
+    const dummy = new THREE.Object3D();
+    for (const p of this._rockPositions) {
+      const dx = p.x - px, dz = p.z - pz;
+      if (dx * dx + dz * dz > r2) continue;
+      const s = p.scale ?? 1;
+      dummy.position.set(p.x, this.terrain.heightAt(p.x, p.z), p.z);
+      dummy.rotation.set(0, p.rotationY ?? 0, 0);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      for (const inst of this._rockInstances) inst.setMatrixAt(n, dummy.matrix);
+      n++;
+    }
+    for (const inst of this._rockInstances) {
+      inst.count = n;
+      inst.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  setActive(active) {
+    this._wantActive = !!active;
+    this.group.visible = this._wantActive && this._built;
+    if (this._wantActive) this._updateRocks();
+  }
+
+  update(delta) {
+    if (!this.group.visible) return;
+    this._timeUniform.value += delta;
+    this._updateRocks();
+  }
+}
