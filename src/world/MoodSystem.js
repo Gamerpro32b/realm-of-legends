@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 
 // ---- tune these ----
-const BRIGHT = 1.0;          // raise to 1.3 if it's too dark
+const BRIGHT = 1.15;          // raise to 1.3 if it's too dark
 const FOG_DENSITY = 0.028;   // lower = see further
-const FOG_COLOR = 0x142329;
-const DROPS = 350;           // lower if FPS drops
+const FOG_COLOR = 0x10301f;   // dark jungle green
+const GROUND_TINT = 0x86c070;
+const DROPS = 200;           // lower if FPS drops
 const RAIN_SPEED = 18;
 
 /**
@@ -12,8 +13,9 @@ const RAIN_SPEED = 18;
  * Must be the LAST system added, so it overrides sky, lighting and weather.
  */
 export class MoodSystem {
-  constructor(game) {
+  constructor(game, terrain = null) {
     this.game = game;
+    this.terrain = terrain;
     this.active = false;
     this._saved = null;
     this._fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
@@ -58,6 +60,8 @@ export class MoodSystem {
         saved.sky.push({ o, v: o.visible });
       }
     });
+    const mat = this.terrain?.mesh?.material;
+    saved.tint = mat ? mat.color.clone() : null;
     this._saved = saved;
   }
 
@@ -72,6 +76,7 @@ export class MoodSystem {
       if (e.g) e.l.groundColor.copy(e.g);
     }
     for (const e of k.sky) e.o.visible = e.v;
+    if (k.tint) this.terrain.mesh.material.color.copy(k.tint);
     this._saved = null;
   }
 
@@ -84,20 +89,21 @@ export class MoodSystem {
     this._fog.density = FOG_DENSITY;
     s.fog = this._fog;
     s.background = this._bg;
+    if (this._saved.tint) this.terrain.mesh.material.color.setHex(GROUND_TINT);
     for (const e of this._saved.sky) e.o.visible = false;
 
     let moonDone = false;
     for (const e of this._saved.lights) {
       const l = e.l;
       if (l.isAmbientLight) {
-        l.color.setHex(0x7f9ac8);
+        l.color.setHex(0x8fc4a0);
         l.intensity = 0.9 * BRIGHT;
       } else if (l.isHemisphereLight) {
-        l.color.setHex(0x6f8fc0);
-        l.groundColor.setHex(0x22301f);
+        l.color.setHex(0x7fc890);
+        l.groundColor.setHex(0x1f3a18);
         l.intensity = 0.6 * BRIGHT;
       } else {
-        l.color.setHex(0x9fb8ff);
+        l.color.setHex(0xb0e0cc);
         l.intensity = moonDone ? 0 : 0.6 * BRIGHT;
         moonDone = true;
       }

@@ -14,19 +14,19 @@ const BOULDER_PATH = '/models/savannah/boulder_lite.glb';
 const ROCK_PATH = '/models/Rock_Medium_1_opt.glb';
 
 // ---- tune these (layout "scale" multiplies the base sizes) ----
-const TREE_BASE_H = 6;       // layout scale 1.6–2.2 gives 10–13 m trees
+const TREE_BASE_H = 6;
 const FERN_BASE_H = 1.0;
 const LOG_BASE_LEN = 3.2;
 const STUMP_BASE_H = 0.8;
 const ROCK_BASE_H = 1.0;
-const TREE_FULL_DIST = 26;   // full 5k-triangle tree inside this distance
-const TREE_FAR_DIST = 75;    // low-detail tree up to here, nothing beyond
-const FERN_DIST = 22;
-const STUMP_DIST = 35;
-const LOG_DIST = 35;
-const ROCK_DIST = 45;
-const BOULDER_DIST = 130;
-const EXTRA_TREES = 35;      // extra seeded trees on top of your layout (0 = layout only)
+const TREE_FULL_DIST = 22;
+const TREE_FAR_DIST = 45;
+const FERN_DIST = 20;
+const STUMP_DIST = 25;
+const LOG_DIST = 25;
+const ROCK_DIST = 35;
+const BOULDER_DIST = 60;
+const EXTRA_TREES = 35;
 const EXTRA_FERNS = 50;
 
 function rng(seed) {
@@ -38,7 +38,6 @@ function rng(seed) {
   };
 }
 
-// Convert quantized (i16_norm etc.) attributes to plain floats so transforms can be baked
 function toFloatGeo(src) {
   const g = src.clone();
   for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
@@ -57,10 +56,14 @@ function toFloatGeo(src) {
   return g;
 }
 
-/**
- * RainforestSystem — instanced, distance-culled forest for ancient_rainforest.
- * Uses src/data/rainforestLayout.js. One group: hidden completely in other zones.
- */
+function cheapMat(m) {
+  return new THREE.MeshLambertMaterial({
+    map: m.map, color: m.color, side: m.side,
+    alphaTest: m.alphaTest, transparent: m.transparent,
+    opacity: m.opacity, vertexColors: m.vertexColors,
+  });
+}
+
 export class RainforestSystem {
   constructor(game, terrainSystem, collisionsSystem) {
     this.game = game;
@@ -89,8 +92,6 @@ export class RainforestSystem {
     this.sets = {};
   }
 
-  // ---------- models ----------
-  // mode: 'height' | 'length' = normalise size, base on ground; 'raw' = keep model as is
   _bake(root, target, mode) {
     root.updateMatrixWorld(true);
     const parts = [];
@@ -132,7 +133,7 @@ export class RainforestSystem {
       if (treeLod) {
         far = this._bake(treeLod.scene, TREE_BASE_H, 'height');
       } else {
-        far = this._bake(makeCheapTree(), TREE_BASE_H, 'height');   // pine fallback
+        far = this._bake(makeCheapTree(), TREE_BASE_H, 'height');
         for (const p of far) {
           p.material = p.material.clone();
           if (p.material.color) p.material.color.multiplyScalar(0.8);
@@ -155,7 +156,6 @@ export class RainforestSystem {
     return this._loading;
   }
 
-  // ---------- layout ----------
   _place() {
     const m = this._models, T = this.terrain, rnd = rng(90817);
     const TAU = Math.PI * 2;
@@ -171,7 +171,6 @@ export class RainforestSystem {
     const rocks = ROCK_POSITIONS.map((p) => mk(p));
     const boulders = BOUNDARY_BOULDERS.map((p) => mk({ ...p, scale: p.scale ?? 4 }, -0.5, 1.6));
 
-    // Extra seeded filler, away from the two roads and the centre
     const blocked = (lx, lz, pad) =>
       Math.hypot(lx, lz) < 14 + pad ||
       (lx <= 0 && Math.abs(lz) < 8 + pad) ||
@@ -190,24 +189,22 @@ export class RainforestSystem {
     fill(EXTRA_TREES, 1.4, 2.0, 6, trees, -0.05);
     fill(EXTRA_FERNS, 0.8, 1.3, 1.5, ferns, 0);
 
-    // ---- collisions ----
     for (const t of trees) this.collisions.addObstacle(t.x, t.z, 0.45 * t.scale, 'rain_tree');
     for (const s of stumps) this.collisions.addObstacle(s.x, s.z, 0.5 * s.scale, 'rain_stump');
     for (const r of rocks) this.collisions.addObstacle(r.x, r.z, 0.9 * r.scale, 'rain_rock');
     for (const b of boulders) this.collisions.addObstacle(b.x, b.z, 0.75 * b.scale, 'rain_boulder');
     const cx = CENTER.x, cz = CENTER.z;
     for (let a = -98; a <= 98; a += 2) {
-      this.collisions.addObstacle(cx + a, cz - 96, 1.8, 'rain_bound');              // north
-      if (Math.abs(a) > 6) this.collisions.addObstacle(cx + a, cz + 96, 1.8, 'rain_bound'); // south (road gap)
-      this.collisions.addObstacle(cx + 98, cz + a, 1.8, 'rain_bound');              // east
-      if (Math.abs(a) > 5) this.collisions.addObstacle(cx - 98, cz + a, 1.8, 'rain_bound'); // west (road gap)
+      this.collisions.addObstacle(cx + a, cz - 96, 1.8, 'rain_bound');
+      if (Math.abs(a) > 6) this.collisions.addObstacle(cx + a, cz + 96, 1.8, 'rain_bound');
+      this.collisions.addObstacle(cx + 98, cz + a, 1.8, 'rain_bound');
+      if (Math.abs(a) > 5) this.collisions.addObstacle(cx - 98, cz + a, 1.8, 'rain_bound');
     }
 
-    // ---- instanced meshes ----
     const addSet = (name, list, nearParts, farParts, nearD, farD) => {
       if (!nearParts || list.length === 0) return;
       const make = (parts) => parts.map((p) => {
-        const im = new THREE.InstancedMesh(p.geo, p.material, list.length);
+        const im = new THREE.InstancedMesh(p.geo, cheapMat(p.material), list.length);
         im.frustumCulled = false;
         im.castShadow = false;
         im.receiveShadow = true;
@@ -226,12 +223,8 @@ export class RainforestSystem {
     addSet('log', logs, m.log, null, LOG_DIST);
     addSet('rock', rocks, m.rock, null, ROCK_DIST);
     addSet('boulder', boulders, m.boulder, null, BOULDER_DIST);
-
-    console.log('[RainforestSystem] placed trees:', trees.length, 'ferns:', ferns.length,
-      'stumps:', stumps.length, 'logs:', logs.length, 'rocks:', rocks.length, 'boulders:', boulders.length);
   }
 
-  // ---------- culling ----------
   _cull() {
     const p = this._player.position, cam = this.game.camera;
     cam.getWorldDirection(this._fwd);
@@ -262,7 +255,6 @@ export class RainforestSystem {
     }
   }
 
-  // ---------- zone switch ----------
   setActive(active) {
     this._wantActive = active;
     this.group.visible = active && this._placed;
@@ -279,7 +271,6 @@ export class RainforestSystem {
       return;
     }
     if (!this._wantActive || this._placed) return;
-    // heights are only right while the terrain is centred on this zone
     if (Math.abs(this.terrain.centerX - CENTER.x) > 1 || Math.abs(this.terrain.centerZ - CENTER.z) > 1) return;
     this._place();
     this._placed = true;

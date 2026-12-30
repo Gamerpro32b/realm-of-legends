@@ -421,7 +421,7 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     window.__rainforest = rainforestSystem;
     rainforestSystem.setActive(startZone?.id === 'ancient_rainforest');
 
-    moodSystem = new MoodSystem(game);
+    moodSystem = new MoodSystem(game, terrainSystem);
 
     applyZoneToSystems(startZone?.id || 'starting_village');
 
