@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ZONES } from '../config/zonesConfig.js';
+import { RIVER_POINTS, RIVER_WIDTHS } from '../data/riverlandsLayout.js';
 
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -140,41 +141,54 @@ export class TerrainSystem {
     ctx.fillStyle = '#fff';
     ctx.lineCap = 'round';
 
-    const drawPath = (x1, z1, x2, z2, width) => {
-      const len = Math.hypot(x2 - x1, z2 - z1);
-      const steps = Math.max(2, Math.round(len / 2));
-      const nx = -(z2 - z1) / len, nz = (x2 - x1) / len;
-      let prevX = x1, prevZ = z1;
-      for (let i = 1; i <= steps; i++) {
-        const t = i / steps;
-        const j = (rnd() - 0.5) * 0.5;
-        const bx = x1 + (x2 - x1) * t + nx * j;
-        const bz = z1 + (z2 - z1) * t + nz * j;
-        ctx.lineWidth = width * (0.85 + rnd() * 0.3) * k;
+    if (this.currentZoneId === 'great_riverlands') {
+      // River corridor mask: wet soil near river, darker grass inland
+      for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
+        const a = RIVER_POINTS[i], b = RIVER_POINTS[i + 1];
+        const w = ((RIVER_WIDTHS[i] ?? 10) + 6) * 2;
+        ctx.lineWidth = w * k;
         ctx.beginPath();
-        ctx.moveTo(px(prevX), px(prevZ));
-        ctx.lineTo(px(bx), px(bz));
+        ctx.moveTo(px(a.x), px(a.z));
+        ctx.lineTo(px(b.x), px(b.z));
         ctx.stroke();
-        prevX = bx; prevZ = bz;
       }
-    };
+    } else {
+      const drawPath = (x1, z1, x2, z2, width) => {
+        const len = Math.hypot(x2 - x1, z2 - z1);
+        const steps = Math.max(2, Math.round(len / 2));
+        const nx = -(z2 - z1) / len, nz = (x2 - x1) / len;
+        let prevX = x1, prevZ = z1;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          const j = (rnd() - 0.5) * 0.5;
+          const bx = x1 + (x2 - x1) * t + nx * j;
+          const bz = z1 + (z2 - z1) * t + nz * j;
+          ctx.lineWidth = width * (0.85 + rnd() * 0.3) * k;
+          ctx.beginPath();
+          ctx.moveTo(px(prevX), px(prevZ));
+          ctx.lineTo(px(bx), px(bz));
+          ctx.stroke();
+          prevX = bx; prevZ = bz;
+        }
+      };
 
-    drawPath(0, -90, 0, 90, 3.2);
-    drawPath(0, 0, -58, -48, 2.2);
-    drawPath(0, 0,  56, -50, 2.2);
-    drawPath(0, 0, -64,   4, 2.2);
-    drawPath(0, 0,  64,   8, 2.2);
-    drawPath(0, 0, -44,  60, 2.2);
-    drawPath(0, 0,  46,  60, 2.2);
+      drawPath(0, -90, 0, 90, 3.2);
+      drawPath(0, 0, -58, -48, 2.2);
+      drawPath(0, 0,  56, -50, 2.2);
+      drawPath(0, 0, -64,   4, 2.2);
+      drawPath(0, 0,  64,   8, 2.2);
+      drawPath(0, 0, -44,  60, 2.2);
+      drawPath(0, 0,  46,  60, 2.2);
 
-    ctx.beginPath();
-    for (let i = 0; i <= 48; i++) {
-      const a = (i / 48) * Math.PI * 2;
-      const r = 12 + (rnd() - 0.5) * 1.2;
-      const x = px(Math.cos(a) * r), y = px(Math.sin(a) * r);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      ctx.beginPath();
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        const r = 12 + (rnd() - 0.5) * 1.2;
+        const x = px(Math.cos(a) * r), y = px(Math.sin(a) * r);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.fill();
     }
-    ctx.fill();
 
     const out = document.createElement('canvas');
     out.width = out.height = s;
@@ -240,6 +254,7 @@ export class TerrainSystem {
   setZone(zoneId) {
     if (zoneId === this.currentZoneId) return;
     this._loadTextures(zoneId);
+    this._uniforms.uMask.value = this._bakeMaskTexture();
   }
 
   addPad(x, z, radius, y, fade = 6) {
@@ -247,7 +262,6 @@ export class TerrainSystem {
   }
 
   _villageBlend(x, z) {
-    // Flatten blend measured from the current zone center, not hardcoded (0,0)
     const dx = x - this.centerX;
     const dz = z - this.centerZ;
     const d = Math.hypot(dx, dz);
@@ -255,6 +269,36 @@ export class TerrainSystem {
     if (d >= this.villageRadius + 25) return 1;
     const t = (d - this.villageRadius) / 25;
     return t * t * (3 - 2 * t);
+  }
+
+  _riverCarve(x, z) {
+    if (this.currentZoneId !== 'great_riverlands') return 0;
+    let minD = Infinity;
+    let minW = 10;
+    for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
+      const a = RIVER_POINTS[i], b = RIVER_POINTS[i + 1];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const len2 = dx * dx + dz * dz;
+      let t = ((x - a.x) * dx + (z - a.z) * dz) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const px = a.x + dx * t, pz = a.z + dz * t;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < minD) {
+        minD = d;
+        minW = (RIVER_WIDTHS[i] ?? 10);
+      }
+    }
+    if (minD <= minW) {
+      // riverbed depression
+      const depth = 1.2 * (1 - minD / minW);
+      return -depth;
+    }
+    if (minD <= minW + 6) {
+      // slope up to floodplain bank
+      const t = (minD - minW) / 6;
+      return 0.3 * t;
+    }
+    return 0.3;
   }
 
   _noiseHeight(x, z) {
@@ -268,6 +312,7 @@ export class TerrainSystem {
 
     const blend = this._villageBlend(x, z);
     let h = flat * (1 - blend) + hills * blend;
+    h += this._riverCarve(x, z);
 
     for (const p of this.pads) {
       const d = Math.hypot(x - p.x, z - p.z);

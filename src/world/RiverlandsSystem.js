@@ -77,7 +77,7 @@ export class RiverlandsSystem {
       segLens.push(Math.hypot(b.x - a.x, b.z - a.z));
     }
 
-    const steps = 4;
+    const steps = 6;
     const cols = steps + 1;
 
     let vAccum = 0;
@@ -99,7 +99,6 @@ export class RiverlandsSystem {
         const offset = (t - 0.5) * 2 * w;
         const x = p.x + nx * offset;
         const z = p.z + nz * offset;
-        // follow the ground at each vertex so the edges don't get buried
         positions.push(x, this.terrain.heightAt(x, z) + 0.15, z);
         uvs.push(t * (w / 6), vAccum / 8);
         depths.push(1.0 - Math.abs(t - 0.5) * 2.0);
@@ -112,7 +111,6 @@ export class RiverlandsSystem {
         const i1 = i0 + 1;
         const i2 = (i + 1) * cols + s;
         const i3 = i2 + 1;
-        // wound so the water faces UP
         indices.push(i0, i1, i2, i1, i3, i2);
       }
     }
@@ -162,6 +160,7 @@ export class RiverlandsSystem {
           diffuseColor.rgb = mix(diffuseColor.rgb, waterCol, 0.85);
         `);
     };
+    mat.needsUpdate = true;
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = true;
