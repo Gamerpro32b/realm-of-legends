@@ -59,7 +59,7 @@ export class PlayerSystem {
     this._moveDir = new THREE.Vector3();
     this._placeholder = null;
     this._isSwimming = false;
-    this._wantDive = false;
+    this._diveInput = 0;       // 1 = down, -1 = up, 0 = hold depth
     this._isDiving = false;   // read by MoodSystem
     this._diveDepth = 0;      // metres below the normal swim position
     this._createDiveButton();
@@ -67,26 +67,38 @@ export class PlayerSystem {
   }
 
   _createDiveButton() {
-    const btn = document.createElement('button');
-    btn.id = 'dive-button';
-    Object.assign(btn.style, {
-      position: 'fixed', right: '170px', bottom: '30px',
-      width: '56px', height: '56px', borderRadius: '50%',
-      background: '#1d4a5c', border: '3px solid #ffe4b5', color: '#fff',
-      fontSize: '11px', fontWeight: 'bold', fontFamily: 'monospace',
-      zIndex: '1050', display: 'none', touchAction: 'manipulation',
+    const box = document.createElement('div');
+    box.id = 'dive-buttons';
+    Object.assign(box.style, {
+      position: 'fixed', right: '170px', bottom: '24px', zIndex: '1050',
+      display: 'none', flexDirection: 'column', gap: '10px',
     });
-    btn.textContent = 'DIVE';
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this._wantDive = !this._wantDive;
-    });
-    document.body.appendChild(btn);
-    this._diveBtn = btn;
+
+    // hold to move, let go to stay at that depth
+    const makeArrow = (label, dir) => {
+      const btn = document.createElement('button');
+      btn.textContent = label;
+      Object.assign(btn.style, {
+        width: '56px', height: '56px', borderRadius: '50%',
+        background: '#1d4a5c', border: '3px solid #ffe4b5', color: '#fff',
+        fontSize: '22px', touchAction: 'none',
+        userSelect: 'none', webkitUserSelect: 'none',
+      });
+      const stop = () => { if (this._diveInput === dir) this._diveInput = 0; };
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); this._diveInput = dir; });
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, stop);
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+      box.appendChild(btn);
+    };
+    makeArrow('▲', -1);
+    makeArrow('▼', 1);
+
+    document.body.appendChild(box);
+    this._diveBtn = box;
   }
 
   _stopDiving() {
-    this._wantDive = false;
+    this._diveInput = 0;
     this._isDiving = false;
     this._diveDepth = 0;
   }
@@ -151,6 +163,8 @@ export class PlayerSystem {
       if (!found) return false;
       name = found;
     }
+    // no shield block pose while swimming
+    if (this._isSwimming && /block/i.test(name)) return false;
     if (this.currentAction) this.currentAction.fadeOut(0.1);
     const action = this.actions[name];
     action.reset();
@@ -250,6 +264,9 @@ export class PlayerSystem {
     let newX = this.position.x, newZ = this.position.z;
     let moveMode = isMoving ? 'walking' : 'standing';
     let isSprinting = false;
+    // holding the shield plants your feet (no sliding)
+    const blocking = !this._isSwimming && !!this.playerData?.isBlocking;
+    if (blocking) moveMode = 'standing';
 
     if (this._oneShotTimer > 0) {
       this._oneShotTimer -= delta;
@@ -265,7 +282,7 @@ export class PlayerSystem {
         this.isInvulnerable = false;
         if (this.playerData) this.playerData.endDodge();
       }
-    } else if (isMoving) {
+    } else if (isMoving && !blocking) {
       const nx = x / Math.max(mag, 1), ny = y / Math.max(mag, 1);
       const yaw = this.cameraSystem ? this.cameraSystem.getYaw() : 0;
       this._forward.set(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -316,18 +333,21 @@ export class PlayerSystem {
     this._isSwimming = this._checkSwimming(newX, newZ, groundY);
     if (this._isSwimming) {
       const surfaceY = Math.max(groundY, this.terrain.waterLevelAt(newX, newZ) - SWIM_SINK);
-      const target = this._wantDive ? surfaceY - groundY : 0;
-      const step = DIVE_SPEED * delta;
-      this._diveDepth += Math.max(-step, Math.min(step, target - this._diveDepth));
-      this._diveDepth = Math.min(this._diveDepth, surfaceY - groundY);
+      this._diveDepth += this._diveInput * DIVE_SPEED * delta;
+      this._diveDepth = Math.max(0, Math.min(this._diveDepth, surfaceY - groundY));
       this._isDiving = this._diveDepth > 0.05;
       this.position.y = surfaceY - this._diveDepth;
     } else {
       this._stopDiving();
       this.position.y = groundY;
     }
-    this._diveBtn.style.display = this._isSwimming ? 'block' : 'none';
-    this._diveBtn.textContent = this._wantDive ? 'UP' : 'DIVE';
+    this._diveBtn.style.display = this._isSwimming ? 'flex' : 'none';
+    if (this._isSwimming && this.playerData) this.playerData.isBlocking = false;
+    // drop a block pose carried in from the shore
+    if (this._isSwimming && /block/i.test(this._oneShotName || '')) {
+      this._oneShotName = null;
+      this._oneShotTimer = 0;
+    }
 
     if (this.playerData) {
       this.playerData.tickStamina(delta, this._isSwimming ? 'standing' : (isSprinting ? 'sprinting' : moveMode));
@@ -345,7 +365,7 @@ export class PlayerSystem {
 
     if (this.mixer) {
       if (this._oneShotTimer <= 0) {
-        const ratio = isMoving ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
+        const ratio = isMoving && !blocking ? Math.min(1, mag * (this.input.run ? 1 : 0.7)) : 0;
         this._playAnimation(this._chooseLocomotionAnimation(ratio));
       }
     }

@@ -291,10 +291,7 @@ export class RiverlandsSystem {
   _buildChests(gltf) {
     const chest = fitModel(gltf.scene, 0.9);
     for (const p of TREASURE_SPAWNS) {
-      const y = Math.max(
-        this.terrain.heightAt(p.x, p.z),
-        this.terrain.waterLevelAt(p.x, p.z) - 1.6
-      );
+      const y = this.terrain.heightAt(p.x, p.z) - 0.03;   // resting on the lake bed
       this._addProp(chest.clone(true), p.x, y, p.z, p.rotationY ?? 0);
     }
   }
