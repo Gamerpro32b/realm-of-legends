@@ -12,6 +12,7 @@ export class AltarSystem {
     this._nearest = null;
     this._checkTimer = 0;
     this._checkInterval = 0.2;
+    this._groundKey = '';
 
     this._buildPrompt();
     this._buildAll();
@@ -102,6 +103,27 @@ export class AltarSystem {
     }
   }
 
+  // Put altars back on the ground after the terrain changes zone
+  _settle() {
+    const t = this.terrain;
+    const key = `${t.currentZoneId}|${t.centerX}|${t.centerZ}`;
+    if (key === this._groundKey) return;
+    this._groundKey = key;
+
+    const half = t.size / 2;
+    for (const a of this.altars) {
+      // only the loaded area has correct heights
+      if (Math.abs(a.worldX - t.centerX) > half || Math.abs(a.worldZ - t.centerZ) > half) continue;
+      // use the lowest point under the base, so no edge hangs in the air
+      let y = t.heightAt(a.worldX, a.worldZ);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        y = Math.min(y, t.heightAt(a.worldX + dx, a.worldZ + dz));
+      }
+      a.worldY = y;
+      a.group.position.y = y;
+    }
+  }
+
   _bindNearest() {
     if (!this._nearest) return;
     const a = this._nearest;
@@ -118,6 +140,8 @@ export class AltarSystem {
   }
 
   update(delta) {
+    this._settle();
+
     for (const a of this.altars) {
       a._pulse += delta * 2.4;
       const s = 1 + Math.sin(a._pulse) * 0.08;

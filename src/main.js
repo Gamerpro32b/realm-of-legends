@@ -205,6 +205,24 @@ function applyZoneToSystems(zoneId) {
   for (const sc of desertScorpions) sc.setActive(inSavannah);
 }
 
+// Load a zone's ground and contents (used when travelling and when respawning)
+function loadZone(zone) {
+  terrainSystem.setZoneTerrain(zone.config.terrain);
+  terrainSystem.rebuildAt(zone.x, zone.z);
+  treeSystem.recenterAt(zone.x, zone.z);
+  rockSystem.recenterAt(zone.x, zone.z);
+  grassSystem.recenterAt(zone.x, zone.z);
+  zoneSystem.currentZone = zone;
+  audioManager.updateZone(zone.id);
+  applyZoneToSystems(zone.id);
+  const allowed = zoneSystem.getAllowedWeather();
+  if (!allowed.includes(weatherSystem.state)) {
+    const fallback = allowed[0] || 'clear';
+    weatherSystem.setWeather(fallback);
+    weatherBtn.textContent = 'Weather: ' + fallback.charAt(0).toUpperCase() + fallback.slice(1);
+  }
+}
+
 chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   if (inventoryUI.open) inventoryUI.close();
   if (shopUI.open) shopUI.close();
@@ -215,32 +233,17 @@ chunkManager.onZoneBoundary = (nextZone, prevZone) => {
   loading.show(`Entering ${nextZone.name}`, nextZone.climate.toUpperCase() + ' climate');
   playerSystem.input.x = 0; playerSystem.input.y = 0;
   loading.animateProgress(1400, () => {
-    const cxPrev = prevZone.x, czPrev = prevZone.z;
-    const cxNext = nextZone.x, czNext = nextZone.z;
-    const dx = cxNext - cxPrev, dz = czNext - czPrev;
+    const dx = nextZone.x - prevZone.x, dz = nextZone.z - prevZone.z;
     const len = Math.hypot(dx, dz) || 1;
     const nx = dx / len, nz = dz / len;
     const safeHalf = 80;
     const tx = nextZone.x - nx * safeHalf;
     const tz = nextZone.z - nz * safeHalf;
 
+    loadZone(nextZone);
+    zoneSystem.showZoneBanner(nextZone);
     playerSystem.position.x = tx; playerSystem.position.z = tz;
     playerSystem.position.y = terrainSystem.heightAt(tx, tz) + 2;
-    terrainSystem.setZoneTerrain(nextZone.config.terrain);
-    terrainSystem.rebuildAt(nextZone.x, nextZone.z);
-    treeSystem.recenterAt(nextZone.x, nextZone.z);
-    rockSystem.recenterAt(nextZone.x, nextZone.z);
-    grassSystem.recenterAt(nextZone.x, nextZone.z);
-    zoneSystem.currentZone = nextZone;
-    zoneSystem.showZoneBanner(nextZone);
-    audioManager.updateZone(nextZone.id);
-    applyZoneToSystems(nextZone.id);
-    const allowed = zoneSystem.getAllowedWeather();
-    if (!allowed.includes(weatherSystem.state)) {
-      const fallback = allowed[0] || 'clear';
-      weatherSystem.setWeather(fallback);
-      weatherBtn.textContent = 'Weather: ' + fallback.charAt(0).toUpperCase() + fallback.slice(1);
-    }
     setTimeout(() => { loading.hide(); chunkManager.finishLoading(); }, 150);
   });
 };
@@ -290,6 +293,10 @@ function respawnAtAltar() {
   const homeX = altar ? altar.worldX : 0;
   const homeZ = altar ? altar.worldZ : 0;
 
+  // Load the altar's zone first, so the ground under you is the right one
+  const homeZone = zoneSystem.getZoneById(altar ? altar.def.zoneId : 'starting_village');
+  if (homeZone && homeZone !== zoneSystem.currentZone) loadZone(homeZone);
+
   playerSystem.position.x = homeX;
   playerSystem.position.z = homeZ;
   playerSystem.position.y = terrainSystem.heightAt(homeX, homeZ) + 2;
@@ -335,8 +342,10 @@ const wireSystem = {
     }
     playerSystem.input.x = joystick.x;
     playerSystem.input.y = joystick.y;
+    // While diving, aim lower so the camera follows you under the water
+    const lift = 1.6 - Math.min(1.3, playerSystem._diveDepth || 0);
     cameraSystem.setTarget(new THREE.Vector3(
-      playerSystem.position.x, playerSystem.position.y + 1.6, playerSystem.position.z
+      playerSystem.position.x, playerSystem.position.y + lift, playerSystem.position.z
     ));
   },
 };

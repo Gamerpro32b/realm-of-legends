@@ -31,6 +31,7 @@ export class CameraSystem {
     
     this._desired = new THREE.Vector3();
     this._tmpPos = new THREE.Vector3();
+    this._player = null;
     
     this._focusMode = false;
     this._focusPos = new THREE.Vector3();
@@ -132,6 +133,18 @@ export class CameraSystem {
     this._updateCameraPosition(Math.min(1, this.followSpeed * delta));
   }
   
+  // While the player dives, keep the camera under the water and above the lake bed
+  _keepUnderwater(pos) {
+    if (!this._player) {
+      this._player = this.game.systems?.find((s) => s.__isPlayerSystem === true);
+    }
+    const pl = this._player;
+    if (!pl || !pl._isDiving || pl._diveDepth <= 0.6) return;
+    const water = pl.terrain.waterLevelAt(pos.x, pos.z);
+    const floor = pl.terrain.heightAt(pos.x, pos.z) + 0.3;
+    pos.y = Math.min(water - 0.3, Math.max(floor, pos.y));
+  }
+  
   _updateCameraPosition(lerpT) {
     const p = this.presets[this.presetIndex];
     const horizontalDist = Math.cos(this.pitch) * p.distance;
@@ -142,6 +155,7 @@ export class CameraSystem {
     const camY = this.target.y + verticalDist;
     
     this._desired.set(camX, camY, camZ);
+    this._keepUnderwater(this._desired);
     
     const blend = this._focusLerp;
     const finalX = this._desired.x * (1 - blend) + this._focusPos.x * blend;

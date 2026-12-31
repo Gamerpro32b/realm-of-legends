@@ -11,7 +11,6 @@ const RAIN_SPEED = 18;
 // ---- Underwater tune ----
 const UW_FOG_COLOR = 0x0e3a48;
 const UW_FOG_DENSITY = 0.075;
-const UW_BG_COLOR = 0x0a2a36;
 
 export class MoodSystem {
   constructor(game, terrain = null) {
@@ -24,7 +23,7 @@ export class MoodSystem {
     this._fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
     this._bg = new THREE.Color(FOG_COLOR);
     this._uwFog = new THREE.FogExp2(UW_FOG_COLOR, UW_FOG_DENSITY);
-    this._uwBg = new THREE.Color(UW_BG_COLOR);
+    this._uwBg = new THREE.Color(UW_FOG_COLOR);
     this._player = null;
 
     const pos = new Float32Array(DROPS * 6);
@@ -85,24 +84,33 @@ export class MoodSystem {
     this._saved = null;
   }
 
+  _captureUnderwater() {
+    const s = this.game.scene;
+    const sky = [];
+    s.traverse((o) => {
+      if (o.isMesh && o.material && o.material.isShaderMaterial) sky.push({ o, v: o.visible });
+    });
+    this._uwSaved = { fog: s.fog, bg: s.background, sky };
+  }
+
+  // Runs every frame, so the sky and weather can't paint over it
   _applyUnderwater() {
     const s = this.game.scene;
-    if (!this._uwSaved) {
-      this._uwSaved = { fog: s.fog, bg: s.background };
-    }
+    this._uwFog.color.setHex(UW_FOG_COLOR);
+    this._uwFog.density = UW_FOG_DENSITY;
+    this._uwBg.setHex(UW_FOG_COLOR);
     s.fog = this._uwFog;
     s.background = this._uwBg;
+    for (const e of this._uwSaved.sky) e.o.visible = false;
   }
 
   _restoreUnderwater() {
-    const s = this.game.scene;
-    if (this._uwSaved) {
-      if (!this.active) {
-        s.fog = this._uwSaved.fog;
-        s.background = this._uwSaved.bg;
-      }
-      this._uwSaved = null;
-    }
+    const k = this._uwSaved;
+    if (!k) return;
+    this.game.scene.fog = k.fog;
+    this.game.scene.background = k.bg;
+    for (const e of k.sky) e.o.visible = e.v;
+    this._uwSaved = null;
   }
 
   update(delta) {
@@ -116,8 +124,12 @@ export class MoodSystem {
     const underwaterNow = !!(this._player && this._player._isDiving && this._player._diveDepth > 0.6);
     if (underwaterNow !== this.underwater) {
       this.underwater = underwaterNow;
-      if (this.underwater) this._applyUnderwater();
+      if (this.underwater) this._captureUnderwater();
       else this._restoreUnderwater();
+    }
+    if (this.underwater) {
+      this._applyUnderwater();
+      return;
     }
 
     if (!this.active) return;
