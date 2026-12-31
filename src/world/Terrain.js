@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { ZONES } from '../config/zonesConfig.js';
-import { RIVER_POINTS, RIVER_WIDTHS, SHALLOW_CROSSING } from '../data/riverlandsLayout.js';
+import {
+  WATER_BASIN, ISLANDS, DEEP_POCKETS, SHALLOW_CROSSING, WATER_LEVEL_DEFAULT,
+} from '../data/riverlandsLayout.js';
 
 export class TerrainSystem {
   constructor(game, options = {}) {
@@ -142,15 +144,11 @@ export class TerrainSystem {
     ctx.lineCap = 'round';
 
     if (this.currentZoneId === 'great_riverlands') {
-      // River corridor mask: wet soil near river, darker grass inland
-      for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
-        const a = RIVER_POINTS[i], b = RIVER_POINTS[i + 1];
-        const w = ((RIVER_WIDTHS[i] ?? 10) + 6) * 2;
-        ctx.lineWidth = w * k;
+      // Wet soil / silt around the water basin
+      for (const b of WATER_BASIN) {
         ctx.beginPath();
-        ctx.moveTo(px(a.x), px(a.z));
-        ctx.lineTo(px(b.x), px(b.z));
-        ctx.stroke();
+        ctx.arc(px(b.x), px(b.z), (b.r + 6) * k, 0, Math.PI * 2);
+        ctx.fill();
       }
     } else {
       const drawPath = (x1, z1, x2, z2, width) => {
@@ -255,7 +253,6 @@ export class TerrainSystem {
     if (zoneId === this.currentZoneId) return;
     this._loadTextures(zoneId);
     this._uniforms.uMask.value = this._bakeMaskTexture();
-    // Redraw the ground now that the zone has changed, so it matches heightAt()
     this.rebuildAt(this.centerX, this.centerZ);
   }
 
@@ -273,39 +270,59 @@ export class TerrainSystem {
     return t * t * (3 - 2 * t);
   }
 
+  _basinFactor(x, z) {
+    let maxF = 0;
+    for (const b of WATER_BASIN) {
+      const d = Math.hypot(x - b.x, z - b.z);
+      const f = 1 - d / b.r;
+      if (f > maxF) maxF = f;
+    }
+    return maxF; // 1 at center, 0 at edge
+  }
+
+  _isIsland(x, z) {
+    for (const isl of ISLANDS) {
+      if (Math.hypot(x - isl.x, z - isl.z) < isl.r) return true;
+    }
+    return false;
+  }
+
+  _deepPocketFactor(x, z) {
+    let maxF = 0;
+    for (const dp of DEEP_POCKETS) {
+      const d = Math.hypot(x - dp.x, z - dp.z);
+      const f = (1 - d / dp.r) * dp.depth;
+      if (f > maxF) maxF = f;
+    }
+    return maxF;
+  }
+
   _riverCarve(x, z) {
     if (this.currentZoneId !== 'great_riverlands') return 0;
-    let minD = Infinity;
-    let minW = 10;
-    for (let i = 0; i < RIVER_POINTS.length - 1; i++) {
-      const a = RIVER_POINTS[i], b = RIVER_POINTS[i + 1];
-      const dx = b.x - a.x, dz = b.z - a.z;
-      const len2 = dx * dx + dz * dz;
-      let t = ((x - a.x) * dx + (z - a.z) * dz) / len2;
-      t = Math.max(0, Math.min(1, t));
-      const px = a.x + dx * t, pz = a.z + dz * t;
-      const d = Math.hypot(x - px, z - pz);
-      if (d < minD) {
-        minD = d;
-        minW = (RIVER_WIDTHS[i] ?? 10);
-      }
+
+    const f = this._basinFactor(x, z);
+    if (f <= 0) return 0;
+
+    // Smooth basin depth: shallow near edges, ~3.2m in main basin, up to ~4.5m in deep pockets
+    const bankBlend = Math.min(1, f * 2.5); // 0 at edge -> 1 inside
+    let depth = 3.2 * bankBlend;
+    depth += this._deepPocketFactor(x, z) * bankBlend;
+
+    // Shallow crossing cap
+    const sc = SHALLOW_CROSSING;
+    const scDist = Math.hypot(x - sc.x, z - sc.z);
+    if (scDist < sc.width) {
+      const t = scDist / sc.width;
+      depth = Math.min(depth, 0.45 + 0.55 * t);
     }
-    if (minD <= minW) {
-      // riverbed depression
-      let depth = 1.8 * (1 - minD / minW);
-      // keep the crossing shallow enough to walk through
-      const c = SHALLOW_CROSSING;
-      const half = c.width / 2;
-      const t = Math.max(0, Math.min(1, (Math.hypot(x - c.x, z - c.z) - half) / 4));
-      depth = Math.min(depth, 0.6 + 1.2 * t);
-      return -depth;
+
+    // Islands stay dry above water
+    if (this._isIsland(x, z)) {
+      const islY = 0.4;
+      return islY - (this._noiseHeight(x, z, false));
     }
-    if (minD <= minW + 6) {
-      // slope up to floodplain bank
-      const t = (minD - minW) / 6;
-      return 0.3 * t;
-    }
-    return 0.3;
+
+    return -depth;
   }
 
   _noiseHeight(x, z, carve = true) {
@@ -335,9 +352,9 @@ export class TerrainSystem {
     return this._noiseHeight(worldX, worldZ);
   }
 
-  /** Water surface: a little below the ground as it would be with no riverbed */
-  waterLevelAt(worldX, worldZ) {
-    return this._noiseHeight(worldX, worldZ, false) - 0.2;
+  /** Flat water surface level (constant across basin) */
+  waterLevelAt(_worldX, _worldZ) {
+    return WATER_LEVEL_DEFAULT;
   }
 
   setZoneTerrain(zoneConfig) {
