@@ -10,6 +10,7 @@ import {
 const MODEL_PATH = '/models/riverlands/';
 const VIEW_DIST = 55;
 
+// Turn packed (quantized) model data into plain floats so it can be moved and merged
 function floatAttr(attr) {
   const out = new Float32Array(attr.count * attr.itemSize);
   const get = ['getX', 'getY', 'getZ', 'getW'];
@@ -19,6 +20,7 @@ function floatAttr(attr) {
   return new THREE.BufferAttribute(out, attr.itemSize);
 }
 
+// Merge every mesh in a model into one geometry, sitting on y = 0, `size` metres across
 function mergeModel(gltf, size) {
   const geos = [];
   let source = null;
@@ -55,6 +57,7 @@ function mergeModel(gltf, size) {
   return { geo, mat };
 }
 
+// Wrap a whole model so it sits on y = 0 and is `size` metres across
 function fitModel(scene, size) {
   const box = new THREE.Box3().setFromObject(scene);
   const center = box.getCenter(new THREE.Vector3());
@@ -64,7 +67,7 @@ function fitModel(scene, size) {
   scene.position.z -= center.z;
   const wrap = new THREE.Group();
   wrap.add(scene);
-  wrap.scale.setScalar(size / Math.max(dim.x, dim.z));
+  wrap.scale.setScalar(size / Math.max(dim.x, dim.y, dim.z));
   return wrap;
 }
 
@@ -88,12 +91,13 @@ export class RiverlandsSystem {
     this._building = false;
     this._wantActive = false;
     this._player = null;
-    this._sets = [];
-    this._props = [];
+    this._sets = [];       // instanced rocks, reeds, seagrass
+    this._props = [];      // chests and canoe
     this._lastX = Infinity;
     this._lastZ = Infinity;
   }
 
+  // A model that fails to load is skipped, so the rest still shows
   _model(file) {
     return this._loader.loadAsync(MODEL_PATH + file).catch((err) => {
       console.error('[RiverlandsSystem] could not load', file, err);
@@ -111,7 +115,7 @@ export class RiverlandsSystem {
         this._model('chest.glb'),
         this._model('seagrass.glb'),
         this._model('reeds.glb'),
-        this._model('canoe.glb'),
+        this._model('canoe_lite.glb'),
       ]);
       normalTex.wrapS = normalTex.wrapT = THREE.RepeatWrapping;
       normalTex.colorSpace = THREE.NoColorSpace;
@@ -141,6 +145,7 @@ export class RiverlandsSystem {
   }
 
   _buildWater(normalTex) {
+    // Grid clipped to the union of WATER_BASIN circles
     const minX = -95, maxX = 95, minZ = 205, maxZ = 395;
     const res = 64;
     const stepX = (maxX - minX) / res;
@@ -200,6 +205,7 @@ export class RiverlandsSystem {
       normalMap: normalTex,
       normalScale: new THREE.Vector2(0.55, 0.55),
       depthWrite: false,
+      side: THREE.DoubleSide,   // visible from underneath when diving
     });
 
     const timeUniform = this._timeUniform;
@@ -257,6 +263,7 @@ export class RiverlandsSystem {
     this._addSet(parts, RIVER_ROCK_POSITIONS);
   }
 
+  // Scatter plants where the water depth suits them (same places every time)
   _buildPlants(gltf, { size, count, minDepth, maxDepth, seed }) {
     const part = mergeModel(gltf, size);
     if (!part) return;
@@ -282,18 +289,24 @@ export class RiverlandsSystem {
   }
 
   _buildChests(gltf) {
-    const chest = fitModel(gltf.scene, 1.2);
+    const chest = fitModel(gltf.scene, 0.9);
     for (const p of TREASURE_SPAWNS) {
-      this._addProp(chest.clone(true), p.x, this.terrain.heightAt(p.x, p.z), p.z, p.rotationY ?? 0);
+      const y = Math.max(
+        this.terrain.heightAt(p.x, p.z),
+        this.terrain.waterLevelAt(p.x, p.z) - 1.6
+      );
+      this._addProp(chest.clone(true), p.x, y, p.z, p.rotationY ?? 0);
     }
   }
 
   _buildCanoe(gltf) {
-    const x = 12;
+    // walk from the middle of the lake towards the near shore until it gets shallow
+    const x = 14;
     let z = 300;
-    while (z > 220 && this._depthAt(x, z) > 0.4) z -= 0.5;
-    const canoe = fitModel(gltf.scene, 3.5);
-    this._addProp(canoe, x, this.terrain.waterLevelAt(x, z) - 0.15, z, Math.PI / 2);
+    while (z > 220 && this._depthAt(x, z) > 0.35) z -= 0.5;
+    const canoe = fitModel(gltf.scene, 2.4);
+    const y = this.terrain.waterLevelAt(x, z) - 0.25;
+    this._addProp(canoe, x, y, z, Math.PI / 2);
   }
 
   _buildCollisions() {
@@ -303,6 +316,7 @@ export class RiverlandsSystem {
     }
   }
 
+  // Only draw what is near the player; redo the list after moving a few metres
   _updateVisible() {
     if (!this._player) {
       this._player = this.game.systems.find((s) => s.__isPlayerSystem === true);

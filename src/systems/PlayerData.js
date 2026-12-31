@@ -50,6 +50,7 @@ export class PlayerData {
     // Hunger tuning
     this.hungerDecayPerSec = 0.06;
     this.hungerDecayMultiplier = 1;
+    this.starveDamagePerSec = 0.3;
 
     // Altar binding
     this.boundAltarId = null;
@@ -134,8 +135,11 @@ export class PlayerData {
   tickHunger(delta) {
     if (this.isDead) return;
     if (this.hunger <= 0) {
-      const rate = 0.3 * delta;
-      this.health = Math.max(1, this.health - rate);
+      this.health = Math.max(0, this.health - this.starveDamagePerSec * delta);
+      if (this.health <= 0) {
+        this.isDead = true;
+        this._emit();
+      }
       return;
     }
     this.hunger = Math.max(0, this.hunger - this.hungerDecayPerSec * this.hungerDecayMultiplier * delta);
