@@ -45,6 +45,7 @@ import { RainforestSystem } from './world/RainforestSystem.js';
 import { MoodSystem } from './world/MoodSystem.js';
 import { RainforestCreatures } from './world/RainforestCreatures.js';
 import { RiverlandsSystem } from './world/RiverlandsSystem.js';
+import { TreasureChests } from './world/TreasureChests.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new Game(canvas);
@@ -126,6 +127,7 @@ let rainforestSystem = null;
 let moodSystem = null;
 let rainforestCreatures = null;
 let riverlandsSystem = null;
+let treasureChests = null;
 
 const weatherBtn = document.createElement('button');
 weatherBtn.id = 'weather-toggle'; weatherBtn.textContent = 'Weather: Clear';
@@ -320,6 +322,7 @@ const wireSystem = {
     if (rainforestSystem) rainforestSystem.update(delta, elapsed);
     if (rainforestCreatures) rainforestCreatures.update(delta);
     if (riverlandsSystem) riverlandsSystem.update(delta, elapsed);
+    if (treasureChests) treasureChests.update(delta);
 
     if (playerData.isDead) {
       playerSystem.input.x = 0; playerSystem.input.y = 0;
@@ -441,6 +444,9 @@ window.__save = saveManager; window.__game = game; window.__terrain = terrainSys
     game.addSystem(riverlandsSystem);
     window.__riverlands = riverlandsSystem;
     riverlandsSystem.setActive(startZone?.id === 'great_riverlands');
+
+    treasureChests = new TreasureChests(game, terrainSystem, playerData);
+    window.__treasureChests = treasureChests;
 
     applyZoneToSystems(startZone?.id || 'starting_village');
 

@@ -27,9 +27,12 @@ export class PlayerData {
     this.breath = 100;
     this.maxBreath = 100;
     this.isUnderwater = false;
-    this._breathDrainRate = 100 / 30; // 30 seconds full dive
-    this._breathRefillRate = 20;      // refills fast on surface
+    this._breathDrainRate = 100 / 30;
+    this._breathRefillRate = 20;
     this._drownDamagePerSec = 2;
+
+    // Opened treasure chests (persisted)
+    this.openedChests = {};
 
     // Combat + dodge state
     this.staminaRegenStanding = 5;
@@ -440,6 +443,7 @@ export class PlayerData {
       poisoned: this.poisoned,
       quests: { ...this.quests },
       reputation: this.reputation,
+      openedChests: { ...this.openedChests },
       boundAltarId: this.boundAltarId,
       boundAltarZoneId: this.boundAltarZoneId,
     };
@@ -466,6 +470,7 @@ export class PlayerData {
     if (typeof data.poisoned === 'boolean') this.poisoned = data.poisoned;
     if (data.quests && typeof data.quests === 'object') this.quests = { ...data.quests };
     if (typeof data.reputation === 'number') this.reputation = data.reputation;
+    if (data.openedChests && typeof data.openedChests === 'object') this.openedChests = { ...data.openedChests };
     if (typeof data.boundAltarId === 'string') this.boundAltarId = data.boundAltarId;
     if (typeof data.boundAltarZoneId === 'string') this.boundAltarZoneId = data.boundAltarZoneId;
     if (data.equipment && typeof data.equipment === 'object') {
