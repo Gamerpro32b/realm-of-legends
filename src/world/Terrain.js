@@ -253,6 +253,7 @@ export class TerrainSystem {
     if (zoneId === this.currentZoneId) return;
     this._loadTextures(zoneId);
     this._uniforms.uMask.value = this._bakeMaskTexture();
+    // Redraw the ground now that the zone has changed, so it matches heightAt()
     this.rebuildAt(this.centerX, this.centerZ);
   }
 
@@ -273,56 +274,48 @@ export class TerrainSystem {
   _basinFactor(x, z) {
     let maxF = 0;
     for (const b of WATER_BASIN) {
-      const d = Math.hypot(x - b.x, z - b.z);
-      const f = 1 - d / b.r;
+      const f = 1 - Math.hypot(x - b.x, z - b.z) / b.r;
       if (f > maxF) maxF = f;
     }
     return maxF; // 1 at center, 0 at edge
   }
 
-  _isIsland(x, z) {
-    for (const isl of ISLANDS) {
-      if (Math.hypot(x - isl.x, z - isl.z) < isl.r) return true;
-    }
-    return false;
-  }
-
-  _deepPocketFactor(x, z) {
-    let maxF = 0;
+  /** Total water depth: 3.2 m, sloping down to each pocket's own depth */
+  _basinDepth(x, z) {
+    let depth = 3.2;
     for (const dp of DEEP_POCKETS) {
-      const d = Math.hypot(x - dp.x, z - dp.z);
-      const f = (1 - d / dp.r) * dp.depth;
-      if (f > maxF) maxF = f;
+      const f = 1 - Math.hypot(x - dp.x, z - dp.z) / dp.r;
+      if (f > 0) depth = Math.max(depth, 3.2 + (dp.depth - 3.2) * f);
     }
-    return maxF;
+    return depth;
   }
 
+  /** How much to add to the plain ground height to shape the lake */
   _riverCarve(x, z) {
     if (this.currentZoneId !== 'great_riverlands') return 0;
 
-    const f = this._basinFactor(x, z);
-    if (f <= 0) return 0;
+    const water = WATER_LEVEL_DEFAULT;
+    const base = this._noiseHeight(x, z, false);
+    // the shore never dips below the water, so the lake has no floating edges
+    const shore = Math.max(base, water + 0.15);
+    const blend = Math.min(1, this._basinFactor(x, z) * 2.5);
+    let h = shore + (water - this._basinDepth(x, z) - shore) * blend;
 
-    // Smooth basin depth: shallow near edges, ~3.2m in main basin, up to ~4.5m in deep pockets
-    const bankBlend = Math.min(1, f * 2.5); // 0 at edge -> 1 inside
-    let depth = 3.2 * bankBlend;
-    depth += this._deepPocketFactor(x, z) * bankBlend;
-
-    // Shallow crossing cap
+    // Shallow crossing
     const sc = SHALLOW_CROSSING;
     const scDist = Math.hypot(x - sc.x, z - sc.z);
     if (scDist < sc.width) {
-      const t = scDist / sc.width;
-      depth = Math.min(depth, 0.45 + 0.55 * t);
+      h = Math.max(h, water - (0.45 + 0.55 * (scDist / sc.width)));
     }
 
-    // Islands stay dry above water
-    if (this._isIsland(x, z)) {
-      const islY = 0.4;
-      return islY - (this._noiseHeight(x, z, false));
+    // Islands stay dry, with a 4 m beach sloping into the water
+    for (const isl of ISLANDS) {
+      const d = Math.hypot(x - isl.x, z - isl.z);
+      const t = Math.max(0, Math.min(1, (isl.r + 4 - d) / 4));
+      if (t > 0) h = Math.max(h, h + (water + 0.4 - h) * t);
     }
 
-    return -depth;
+    return h - base;
   }
 
   _noiseHeight(x, z, carve = true) {
@@ -352,7 +345,7 @@ export class TerrainSystem {
     return this._noiseHeight(worldX, worldZ);
   }
 
-  /** Flat water surface level (constant across basin) */
+  /** Flat water surface level */
   waterLevelAt(_worldX, _worldZ) {
     return WATER_LEVEL_DEFAULT;
   }

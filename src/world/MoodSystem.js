@@ -1,25 +1,30 @@
 import * as THREE from 'three';
 
-// ---- tune these ----
-const BRIGHT = 1.15;          // raise to 1.3 if it's too dark
-const FOG_DENSITY = 0.028;   // lower = see further
-const FOG_COLOR = 0x10301f;   // dark jungle green
+// ---- Rainforest mood tune ----
+const BRIGHT = 1.15;
+const FOG_DENSITY = 0.028;
+const FOG_COLOR = 0x10301f;
 const GROUND_TINT = 0x86c070;
-const DROPS = 200;           // lower if FPS drops
+const DROPS = 150;
 const RAIN_SPEED = 18;
 
-/**
- * MoodSystem: permanent night, fog and rain while active.
- * Must be the LAST system added, so it overrides sky, lighting and weather.
- */
+// ---- Underwater tune ----
+const UW_FOG_COLOR = 0x0e3a48;
+const UW_FOG_DENSITY = 0.075;
+const UW_BG_COLOR = 0x0a2a36;
+
 export class MoodSystem {
   constructor(game, terrain = null) {
     this.game = game;
     this.terrain = terrain;
-    this.active = false;
+    this.active = false;         // Rainforest mood
+    this.underwater = false;     // Riverlands diving
     this._saved = null;
+    this._uwSaved = null;
     this._fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
     this._bg = new THREE.Color(FOG_COLOR);
+    this._uwFog = new THREE.FogExp2(UW_FOG_COLOR, UW_FOG_DENSITY);
+    this._uwBg = new THREE.Color(UW_BG_COLOR);
     this._player = null;
 
     const pos = new Float32Array(DROPS * 6);
@@ -80,7 +85,41 @@ export class MoodSystem {
     this._saved = null;
   }
 
+  _applyUnderwater() {
+    const s = this.game.scene;
+    if (!this._uwSaved) {
+      this._uwSaved = { fog: s.fog, bg: s.background };
+    }
+    s.fog = this._uwFog;
+    s.background = this._uwBg;
+  }
+
+  _restoreUnderwater() {
+    const s = this.game.scene;
+    if (this._uwSaved) {
+      if (!this.active) {
+        s.fog = this._uwSaved.fog;
+        s.background = this._uwSaved.bg;
+      }
+      this._uwSaved = null;
+    }
+  }
+
   update(delta) {
+    if (!this._player) {
+      this._player = this.game.systems.find(
+        (p) => p.__isPlayerSystem === true || (p.position && p.input && p.constructor?.name === 'PlayerSystem')
+      );
+    }
+
+    // Underwater check first
+    const underwaterNow = !!(this._player && this._player._isDiving && this._player._diveDepth > 0.6);
+    if (underwaterNow !== this.underwater) {
+      this.underwater = underwaterNow;
+      if (this.underwater) this._applyUnderwater();
+      else this._restoreUnderwater();
+    }
+
     if (!this.active) return;
     if (!this._saved) this._capture();
 
@@ -109,11 +148,6 @@ export class MoodSystem {
       }
     }
 
-    if (!this._player) {
-      this._player = this.game.systems.find(
-        (p) => p.position && p.input && p.constructor.name === 'PlayerSystem'
-      );
-    }
     if (this._player) this.rain.position.copy(this._player.position);
 
     const a = this.rain.geometry.attributes.position;

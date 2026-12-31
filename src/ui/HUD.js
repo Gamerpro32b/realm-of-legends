@@ -11,7 +11,7 @@ export class HUD {
   _build() {
     this.root = document.createElement('div');
     Object.assign(this.root.style, {
-      position: 'fixed', top: '10px', left: '300px',   // <-- moved right of debug panel
+      position: 'fixed', top: '10px', left: '300px',
       width: '240px', zIndex: '1200', pointerEvents: 'none',
       fontFamily: 'Georgia, serif',
     });
@@ -39,17 +39,20 @@ export class HUD {
     this.stBar = this._makeBar('ST', '#2a6a2a', '#8adf8a');
     this.mpBar = this._makeBar('MP', '#33304F', '#6ab8ff');
     this.hungerBar = this._makeBar('FOOD', '#70402B', '#d9a44a');
+    this.breathBar = this._makeBar('O2', '#1d4a5c', '#6ac8e8');
     this.xpBar = this._makeBar('XP', '#70402B', '#e9c76a', 5);
 
     bars.appendChild(this.hpBar.el);
     bars.appendChild(this.stBar.el);
     bars.appendChild(this.mpBar.el);
     bars.appendChild(this.hungerBar.el);
+    bars.appendChild(this.breathBar.el);
     bars.appendChild(this.xpBar.el);
+    this.breathBar.el.style.display = 'none';
 
     this.goldEl = document.createElement('div');
     Object.assign(this.goldEl.style, {
-      position: 'absolute', top: '58px', left: '56px',
+      position: 'absolute', top: '70px', left: '56px',
       color: '#e9c76a', fontSize: '11px', fontFamily: 'monospace',
       background: 'rgba(0,0,0,0.55)', padding: '1px 6px',
       borderRadius: '4px', border: '1px solid #70402B',
@@ -95,6 +98,16 @@ export class HUD {
     const xpPct = Math.max(0, Math.min(100, (st.xp / st.xpNext) * 100));
     this.xpBar.inner.style.width = xpPct + '%';
     this.xpBar.val.textContent = `${Math.round(st.xp)}/${st.xpNext}`;
+
+    const submerged = !!d.isUnderwater;
+    this.breathBar.el.style.display = submerged ? 'flex' : 'none';
+    if (submerged) {
+      const br = typeof d.breath === 'number' ? d.breath : 100;
+      const brPct = Math.max(0, Math.min(100, br));
+      this.breathBar.inner.style.width = brPct + '%';
+      this.breathBar.val.textContent = `${Math.round(brPct)}%`;
+    }
+
     this.goldEl.textContent = `${d.gold} G`;
   }
 

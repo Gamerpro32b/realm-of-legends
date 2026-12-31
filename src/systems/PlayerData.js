@@ -23,6 +23,14 @@ export class PlayerData {
     this.quests = {};
     this.reputation = 0;
 
+    // Underwater / breath state
+    this.breath = 100;
+    this.maxBreath = 100;
+    this.isUnderwater = false;
+    this._breathDrainRate = 100 / 30; // 30 seconds full dive
+    this._breathRefillRate = 20;      // refills fast on surface
+    this._drownDamagePerSec = 2;
+
     // Combat + dodge state
     this.staminaRegenStanding = 5;
     this.staminaRegenWalking = 3;
@@ -37,7 +45,7 @@ export class PlayerData {
     this.dodgeStaminaCost = 12;
 
     // Hunger tuning
-    this.hungerDecayPerSec = 0.06;   // ~28 min from 100 to 0 at idle rate
+    this.hungerDecayPerSec = 0.06;
     this.hungerDecayMultiplier = 1;
 
     // Altar binding
@@ -60,6 +68,27 @@ export class PlayerData {
   }
 
   get xpNext() { return Math.floor(100 * Math.pow(this.level, 1.5)); }
+
+  // === BREATH / UNDERWATER ===
+  tickBreath(delta, underwater) {
+    this.isUnderwater = !!underwater;
+    if (underwater) {
+      if (this.breath > 0) {
+        this.breath = Math.max(0, this.breath - this._breathDrainRate * delta);
+      } else if (!this.isDead) {
+        const dmg = this._drownDamagePerSec * delta;
+        this.health = Math.max(0, this.health - dmg);
+        if (this.health <= 0 && !this.isDead) {
+          this.isDead = true;
+          this._emit();
+        }
+      }
+    } else {
+      if (this.breath < this.maxBreath) {
+        this.breath = Math.min(this.maxBreath, this.breath + this._breathRefillRate * delta);
+      }
+    }
+  }
 
   // === STAMINA ===
   markCombat() { this._combatLock = this.staminaRecoverDelay; }
@@ -102,7 +131,6 @@ export class PlayerData {
   tickHunger(delta) {
     if (this.isDead) return;
     if (this.hunger <= 0) {
-      // Starvation: gradual HP loss, never instant kill
       const rate = 0.3 * delta;
       this.health = Math.max(1, this.health - rate);
       return;
@@ -401,6 +429,8 @@ export class PlayerData {
       maxHunger: this.maxHunger,
       stamina: this.stamina,
       maxStamina: this.maxStamina,
+      breath: this.breath,
+      maxBreath: this.maxBreath,
       skillPoints: this.skillPoints,
       skillsSpent: this.skillsSpent,
       skillLevels: { ...this.skillLevels },
@@ -426,6 +456,8 @@ export class PlayerData {
     if (typeof data.maxHunger === 'number') this.maxHunger = data.maxHunger;
     if (typeof data.stamina === 'number') this.stamina = data.stamina;
     if (typeof data.maxStamina === 'number') this.maxStamina = data.maxStamina;
+    if (typeof data.breath === 'number') this.breath = data.breath;
+    if (typeof data.maxBreath === 'number') this.maxBreath = data.maxBreath;
     if (typeof data.skillPoints === 'number') this.skillPoints = data.skillPoints;
     if (typeof data.skillsSpent === 'number') this.skillsSpent = data.skillsSpent;
     if (data.skillLevels && typeof data.skillLevels === 'object') this.skillLevels = { ...data.skillLevels };
