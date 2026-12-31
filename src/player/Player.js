@@ -7,6 +7,8 @@ const SWIM_DEPTH = 0.9;
 // How far below the water surface the model sits while swimming.
 // Lower number = character floats higher.
 const SWIM_SINK = 0.9;
+// Dive / surface speed (metres per second)
+const DIVE_SPEED = 2.0;
 
 export class PlayerSystem {
   constructor(game, terrainSystem, cameraSystem, collisionsSystem, options = {}) {
@@ -57,7 +59,36 @@ export class PlayerSystem {
     this._moveDir = new THREE.Vector3();
     this._placeholder = null;
     this._isSwimming = false;
+    this._wantDive = false;
+    this._isDiving = false;   // read by MoodSystem
+    this._diveDepth = 0;      // metres below the normal swim position
+    this._createDiveButton();
     this._loadModel();
+  }
+
+  _createDiveButton() {
+    const btn = document.createElement('button');
+    btn.id = 'dive-button';
+    Object.assign(btn.style, {
+      position: 'fixed', right: '170px', bottom: '30px',
+      width: '56px', height: '56px', borderRadius: '50%',
+      background: '#1d4a5c', border: '3px solid #ffe4b5', color: '#fff',
+      fontSize: '11px', fontWeight: 'bold', fontFamily: 'monospace',
+      zIndex: '1050', display: 'none', touchAction: 'manipulation',
+    });
+    btn.textContent = 'DIVE';
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this._wantDive = !this._wantDive;
+    });
+    document.body.appendChild(btn);
+    this._diveBtn = btn;
+  }
+
+  _stopDiving() {
+    this._wantDive = false;
+    this._isDiving = false;
+    this._diveDepth = 0;
   }
 
   async _loadModel() {
@@ -143,6 +174,13 @@ export class PlayerSystem {
   }
 
   resetAfterDeath() {
+    this._stopDiving();
+    this._isSwimming = false;
+    this._diveBtn.style.display = 'none';
+    if (this.playerData) {
+      this.playerData.breath = this.playerData.maxBreath;
+      this.playerData.isUnderwater = false;
+    }
     if (this.model) this.model.rotation.z = 0;
     this._oneShotTimer = 0.01;
     if (this.anim.idle) this._playAnimation(this.anim.idle);
@@ -276,15 +314,33 @@ export class PlayerSystem {
     this.position.z = newZ;
     const groundY = this.terrain.heightAt(newX, newZ);
     this._isSwimming = this._checkSwimming(newX, newZ, groundY);
-    this.position.y = this._isSwimming
-      ? Math.max(groundY, this.terrain.waterLevelAt(newX, newZ) - SWIM_SINK)
-      : groundY;
+    if (this._isSwimming) {
+      const surfaceY = Math.max(groundY, this.terrain.waterLevelAt(newX, newZ) - SWIM_SINK);
+      const target = this._wantDive ? surfaceY - groundY : 0;
+      const step = DIVE_SPEED * delta;
+      this._diveDepth += Math.max(-step, Math.min(step, target - this._diveDepth));
+      this._diveDepth = Math.min(this._diveDepth, surfaceY - groundY);
+      this._isDiving = this._diveDepth > 0.05;
+      this.position.y = surfaceY - this._diveDepth;
+    } else {
+      this._stopDiving();
+      this.position.y = groundY;
+    }
+    this._diveBtn.style.display = this._isSwimming ? 'block' : 'none';
+    this._diveBtn.textContent = this._wantDive ? 'UP' : 'DIVE';
 
     if (this.playerData) {
       this.playerData.tickStamina(delta, this._isSwimming ? 'standing' : (isSprinting ? 'sprinting' : moveMode));
       this.playerData.tickDodge(delta);
       this.playerData.hungerDecayMultiplier = isMoving ? 1.3 : 1.0;
       this.playerData.tickHunger(delta);
+      this.playerData.tickBreath(delta, this._isDiving && this._diveDepth > 0.6);
+      if (this.playerData.isDead) {   // drowned
+        this._diveBtn.style.display = 'none';
+        this.playDeath();
+        window.__death?.show();
+        return;
+      }
     }
 
     if (this.mixer) {
